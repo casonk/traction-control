@@ -49,6 +49,13 @@ Hand off more than one dependent command as a single script (`set -euo pipefail`
 preconditions checked first, backups, a verified end state, exit non-zero on failure) and give the
 user one `/usr/bin/bash /absolute/path/script.sh` line; see the control plane's Sudo Boundary.
 
+## User-Scope systemd Commands
+
+Always run, hand off and document `systemctl --user` and `systemd-run --user` commands with the
+runtime directory inline, because many shells here do not set it:
+`XDG_RUNTIME_DIR=/run/user/$(/usr/bin/id -u) /usr/bin/systemctl --user restart <unit>`.
+See the control plane's User-Scope systemd Commands.
+
 ## Local CI Verification
 
 [Required once the repo ships a CI workflow. Give the exact commands that

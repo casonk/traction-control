@@ -2512,3 +2512,7 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   fingerprint key after reboot, but the credential UI still fetched its own login token from the locked daemon and
   restart-looped. Seal only a narrow UI token separately, deliver it through a systemd credential, keep the vault
   password interactive, and fail closed when the configured credential is missing or empty.
+
+### 2026-11-29 — A known environment gap belongs in the operating rules, not only in lessons
+
+- Several lessons already recorded that agent shells lack the user bus, yet agents kept handing the user bare `systemctl --user` commands that failed. When a lesson changes how every command must be written, state it as a rule in `AGENTS.md` and the AGENTS template (see User-Scope systemd Commands).
