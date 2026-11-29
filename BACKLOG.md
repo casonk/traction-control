@@ -16,6 +16,16 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-11-29] **K3s image refresh: first live run and follow-ups.** `scripts/k3s_image_refresh.py` is written and its build and compare steps were tried locally without promoting. Left: run `refresh --only <image>` for one image by hand and watch it promote and verify; install the timer from `config/clockwork/k3s-image-refresh.toml.template`; cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
+
+- [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
+  2026-11-20 item below covers only what that history rewrite left behind. A name that a later commit removed from a
+  current file is still in public history. Left: inventory every public repository's file history, commit messages and
+  pull-request text with the disclosure audit's name lists; rewrite the affected histories first (Support does not
+  rewrite branches); then open a "Remove sensitive data from a repository" request, combined with the 2026-11-20 one if
+  that is still open. Edit pull-request titles, descriptions and comments by hand.
+  attachment: github-support-purge-later-names
+
 - [ ] [manual:2026-11-20] **Ask GitHub Support to purge the old commits left behind by the private-name history rewrite.**
   The history of seven public repositories (clockwork, crew-chief, intake, snowbridge, terminility, tradility, wiring-harness)
   was rewritten on 2026-11-20 and branches and tags are clean, but GitHub keeps the old commits reachable through hidden

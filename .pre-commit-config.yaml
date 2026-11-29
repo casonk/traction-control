@@ -167,6 +167,12 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
+      - id: k3s-image-refresh-tests
+        name: K3s image refresh tests
+        entry: python3 -m unittest discover -s tests -p test_k3s_image_refresh.py
+        language: system
+        pass_filenames: false
+        always_run: true
       - id: audit-bulk-storage-wiring-tests
         name: portfolio audit bulk-storage wiring test
         entry: python3 -m unittest discover -s tests -p test_audit_bulk_storage.py
