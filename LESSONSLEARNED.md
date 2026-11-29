@@ -12,6 +12,18 @@
 
 ## Lessons
 
+### 2026-11-29 — An automated upgrade must leave every launch path working, and prove it
+
+A daily job upgraded the Playwright client in registered environments and verified each one only against
+the containerized browser server. Scripts in one repository also launch a local browser, which needs a
+matching browser build that was never downloaded, so the upgrade silently broke their login recovery.
+It surfaced two days later, when a weekly credential expired and the fallback could not start, and then
+stayed broken for a week because failure notices looked like success notices. When automation upgrades a
+client library, install whatever it downloads separately, test every way consumers use it (local launch
+as well as remote), restore the old version if any fails, and re-check on each run so later drift is
+caught before it is needed. A failure notice must differ from a success notice, reach a channel that
+alerts, and keep its own send errors in the journal.
+
 ### 2026-11-24 — A removed worktree stays in the untracked portfolio index
 
 The workspace-root and `util-repos/` `AGENTS.md` files are not Git repositories. Deleting a worktree directory does not remove its table row, and a prose count of repositories stays wrong until the rows are recounted. After a worktree goes away, delete its row in both indexes and set the count to the number of remaining rows. Do not list a linked worktree as its own repository.
