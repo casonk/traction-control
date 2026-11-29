@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Fix the weekly repository description sync reporting nearly every repository's `.github/repository.toml` as missing: it read the file with a POST, because `gh api` switches method when a field is given. It now forces GET.
+
 - Add `scripts/k3s_image_refresh.py` and its daily Clockwork timer template: the portfolio's own K3s images are rebuilt when a base image, OS package or Python package moves, from the application code already deployed, verified, rolled out, and rolled back if verification fails. See `docs/auto-upgrades.md`.
 
 - Agents must always give `systemctl --user` and `systemd-run --user` commands with `XDG_RUNTIME_DIR` set inline (AGENTS.md and the AGENTS template).

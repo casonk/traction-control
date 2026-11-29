@@ -20,7 +20,11 @@ PUBLIC_REGISTRY = REPO_ROOT / "config/repository-visibility/public.local.json"
 
 def read_remote_settings(slug: str, default_branch: str) -> repo_settings.Settings | None:
     try:
+        # `gh api` sends a POST as soon as a field is given, and this endpoint
+        # answers that with 404, which would read as "the file is missing".
         content = repo_settings.gh_api(
+            "-X",
+            "GET",
             f"repos/{slug}/contents/{repo_settings.SETTINGS_PATH}",
             "-f",
             f"ref={default_branch}",
