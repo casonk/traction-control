@@ -559,6 +559,21 @@ Hand off a rework as one script, not a numbered list of commands. Whenever the u
 
 Test the script as far as the sandbox allows before handing it over. A numbered list moves that testing to the user, one paste at a time, along with any surprise such as a unit-file flag overriding the config file the list just installed.
 
+## User-Scope systemd Commands
+
+Always give a `systemctl --user` or `systemd-run --user` command with its runtime directory set inline:
+
+```bash
+XDG_RUNTIME_DIR=/run/user/$(/usr/bin/id -u) /usr/bin/systemctl --user restart <unit>
+```
+
+Many shells here (agent subprocesses, web terminals, SSH and cron sessions) have no `XDG_RUNTIME_DIR` or `DBUS_SESSION_BUS_ADDRESS`, so the bare command fails with `Failed to connect to user scope bus via local transport`. This applies to every command an agent runs, hands to the user, or writes into docs and alerts, even when the current shell happens to have the variable.
+
+- Put the variable on each command in a handed-off line, including each one joined by `&&` or `;`: an inline assignment covers only the command it precedes.
+- A script that calls either tool sets it once near the top: `export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(/usr/bin/id -u)}"`.
+- `id -u` must resolve to the account that owns the unit. These are user units, so do not add `sudo`.
+- Do not switch to `--machine=<user>@.host`, which the error text suggests; it can fail on machine-transport permissions.
+
 ## Local CI Verification — traction-control
 
 Run before every push:
