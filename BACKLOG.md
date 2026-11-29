@@ -16,7 +16,7 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
-- [ ] [manual:2026-11-29] **K3s image refresh: first live run and follow-ups.** `scripts/k3s_image_refresh.py` is written and its build and compare steps were tried locally without promoting. Left: run `refresh --only <image>` for one image by hand and watch it promote and verify; install the timer from `config/clockwork/k3s-image-refresh.toml.template`; cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
+- [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. Left: check the first unattended runs; redeploy images held for uncommitted source; cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
 
 - [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
   2026-11-20 item below covers only what that history rewrite left behind. A name that a later commit removed from a

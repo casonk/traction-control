@@ -57,6 +57,7 @@ class World:
         self.build_env: dict = {}
         self.left_after_build = ""  # OS packages the recipe leaves behind
         self.upgrade_layer = ""
+        self.pip_after_build: dict = {}
         # commit -> (commit time, blob ids), newest first
         self.history = {"head999": (1_900_000_000, "2"), "abc123def4567890": (1_700_000_000, "1")}
 
@@ -112,6 +113,10 @@ class World:
         if verb == "build":
             self.upgrade_layer = (Path(command[-1]) / "Containerfile").read_text()
             self.left_after_build = ""
+            self.pip_after_build = {
+                python: {name: latest for name, latest in found.items() if name != "pip"}
+                for python, found in self.pip_after_build.items()
+            }
             return done()
         if verb == "pull":
             if command[-1].startswith(refresh.REGISTRY):
@@ -147,7 +152,7 @@ class World:
             current = self.resolve(ref) == "running"
             if script == refresh.OS_UPGRADES:
                 return done((self.os_updates if current else self.left_after_build) + "checked\n")
-            return done(json.dumps(self.pip))
+            return done(json.dumps(self.pip if current else self.pip_after_build))
         raise AssertionError(f"unexpected podman {command}")
 
 
@@ -247,10 +252,11 @@ class Checking(RefreshCase):
         self.assertEqual(self.world.pushed, [])
 
     def test_what_a_rebuild_cannot_update_does_not_rebuild_again(self) -> None:
-        self.world.pip = {"/usr/bin/python3": {"pinned": "2"}}
+        self.world.pip = self.world.pip_after_build = {"/usr/bin/python3": {"pinned": "2"}}
         self.assertEqual(self.go().status, "refreshed")
         self.world.base = ["base-2"]
         self.assertEqual(self.go().status, "current")
+        self.assertEqual(self.go(apply=False, force=True).status, "outdated")
 
 
 class Promotion(RefreshCase):
@@ -288,6 +294,18 @@ class Promotion(RefreshCase):
         self.assertIn("apt-get -y upgrade", self.world.upgrade_layer)
         self.assertIn("FROM localhost/app:k3s", self.world.upgrade_layer)
         self.assertTrue(self.world.upgrade_layer.endswith("USER 0\n"))
+
+    def test_pip_itself_is_upgraded_in_each_interpreter_where_it_is_behind(self) -> None:
+        self.world.pip = self.world.pip_after_build = {
+            "/usr/local/bin/python3": {"pip": "26.3"},
+            "/opt/v/bin/python": {"pip": "26.3", "pinned": "2"},
+        }
+        self.assertEqual(self.go().status, "refreshed")
+        layer = self.world.upgrade_layer
+        for python in ("/usr/local/bin/python3", "/opt/v/bin/python"):
+            self.assertIn(f"{python} -m pip install --no-cache-dir --disable-pip-version-check pip==26.3", layer)
+        self.assertNotIn("pinned", layer)
+        self.assertNotIn("apt-get", layer)
 
     def test_a_current_candidate_gets_no_extra_layer(self) -> None:
         self.go()
@@ -407,6 +425,10 @@ class Scripts(unittest.TestCase):
     def test_the_programs_run_inside_images_are_valid_python_and_shell(self) -> None:
         compile(refresh.PROBE, "probe", "exec")
         compile(refresh.PIP_OUTDATED, "pip", "exec")
+        upgrade = refresh.PIP_SELF_UPGRADE.format(python=sys.executable, version="0")
+        parsed = subprocess.run(["sh", "-n", "-c", upgrade], capture_output=True, check=False)
+        self.assertEqual(parsed.returncode, 0, parsed.stderr)
+        compile(upgrade.split(' -c "', 1)[1].split('"; then', 1)[0], "managed", "exec")
         checked = subprocess.run(["sh", "-n", "-c", refresh.OS_UPGRADES], capture_output=True, check=False)
         self.assertEqual(checked.returncode, 0, checked.stderr)
 

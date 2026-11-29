@@ -45,7 +45,13 @@ just consumes that.
 ## K3s images
 
 `scripts/k3s_image_refresh.py check` reports what is out of date without changing the cluster; `refresh` acts.
-Install the daily timer from `config/clockwork/k3s-image-refresh.toml.template`.
+Install the daily timer from `config/clockwork/k3s-image-refresh.toml.template`. The filled-in manifest is
+machine-specific, so keep it outside the repository. Then record the job's baseline limits
+([resource limits](resource-limits.md)) and give it a job-guard timeout of 10h: a candidate's `verify-image.sh` may
+wait 6h for the GPU, longer than the guard's default timeout.
+
+A rebuild also upgrades what a repository's recipe leaves behind, in one more layer: OS packages, and pip itself in
+every interpreter. Other Python packages move only as far as the recipe's own requirements allow.
 
 A repository is covered without further work when its `deploy/k3s/build-image.sh` names
 `IMAGE="localhost/<name>:<tag>"`, copies a Containerfile to `$WORK/Containerfile`, builds it with `podman build`

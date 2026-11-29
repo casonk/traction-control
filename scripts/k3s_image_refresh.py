@@ -13,8 +13,8 @@ Containerfile and the in-cluster registry holds it. For each one:
    check that cannot run is an error, never "up to date".
 2. **Build** from a clean clone of the application code the running image holds: the commit on the default
    branch whose files match the image's, with the current build recipe (``deploy/k3s/``), a freshly pulled base
-   and no layer cache. OS packages the recipe leaves behind are then upgraded in one more layer. The push is
-   stubbed out, so nothing reaches the registry yet.
+   and no layer cache. OS packages and pip itself, where the recipe leaves them behind, are then upgraded in one
+   more layer. The push is stubbed out, so nothing reaches the registry yet.
 3. **Verify the candidate.** The application's files must be identical to the running image's, so a refresh can
    never ship code nobody deployed; everything that worked in the old image (imports, ``pip check``, the entry
    point, ffmpeg, tesseract) must work in the new one; and the repository's ``deploy/k3s/verify-image.sh``, when
@@ -23,7 +23,8 @@ Containerfile and the in-cluster registry holds it. For each one:
 4. **Promote** the candidate to the live tag, restart the Deployments that use it (CronJobs pull it on their
    next run), and run ``verify.sh`` again. On failure the previous image is pushed back and restarted.
 
-A candidate that failed is not rebuilt until something else changes (``--force`` retries). Failures, rollbacks,
+A candidate that failed is not rebuilt until something else changes. ``--force`` retries it, and also rebuilds
+for updates a previous rebuild could not apply. Failures, rollbacks,
 held images and check errors are sent once each through shock-relay; success is only logged. Images the cluster
 runs that no build script produces, and third-party images, are listed or left alone: this tool never edits them.
 
@@ -40,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -85,6 +87,13 @@ OS_UPGRADE_LAYER = {
     "apt": "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade && rm -rf /var/lib/apt/lists/*",
     "apk": "apk upgrade --no-cache",
 }
+
+# The same layer upgrades pip in an interpreter where it is behind. A distribution-managed interpreter is skipped.
+PIP_SELF_UPGRADE = (
+    'if {python} -c "import os,sys,sysconfig; sys.exit(sys.prefix == sys.base_prefix and '
+    "os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')))\"; "
+    "then {python} -m pip install --no-cache-dir --disable-pip-version-check pip=={version}; fi"
+)
 
 # Run inside an image: every Python interpreter's outdated packages, as JSON.
 PIP_OUTDATED = r"""
@@ -373,21 +382,15 @@ class Refresher:
         base_layers = self.inspect(base)["RootFS"]["Layers"]
         layers = self.inspect(image.ref)["RootFS"]["Layers"]
         packages = self.os_upgrades(image.ref)
-        pip = json.loads(
-            self.must(
-                ["podman", "run", "--rm", "--user", "0", "--entrypoint", "python3", image.ref, "-c", PIP_OUTDATED],
-                "asking pip for outdated packages",
-                timeout=900,
-            )
-        )
+        pip = self.pip_outdated(image.ref)
         packages += [f"pip {python} {name} {latest}" for python, found in pip.items() for name, latest in found.items()]
         return sorted(packages), base_layers, layers
 
-    def plan(self, image: Image, record: Mapping[str, Any]) -> tuple[str, str]:
+    def plan(self, image: Image, record: Mapping[str, Any], *, force: bool = False) -> tuple[str, str]:
         """(why a rebuild is needed, an id for that reason); both empty when the image is current."""
         packages, base_layers, layers = self.outdated(image)
         moved = layers[: len(base_layers)] != base_layers
-        residual = set(record.get("residual", []))
+        residual = set() if force else set(record.get("residual", []))
         actionable = [p for p in packages if p not in residual]
         if not moved and not actionable:
             return "", ""
@@ -460,7 +463,7 @@ class Refresher:
         )
         if self.inspect(image.local)["Id"] == running["Id"]:
             raise RefreshError("the build produced the image that is already running")
-        self.upgrade_os(image, work)
+        self.upgrade_leftovers(image, work)
         return self.inspect(image.local)["Id"], revision
 
     def os_upgrades(self, ref: str) -> list[str]:
@@ -473,21 +476,38 @@ class Refresher:
             raise RefreshError("the package upgrade check did not finish")
         return [line.strip() for line in listing if line.startswith(("apt ", "apk "))]
 
-    def upgrade_os(self, image: Image, work: Path) -> None:
-        """Add one layer upgrading whatever OS packages the freshly built candidate still has behind."""
+    def pip_outdated(self, ref: str) -> dict[str, dict[str, str]]:
+        """Interpreter -> outdated package -> latest version, as pip inside the image reports it."""
+        return json.loads(
+            self.must(
+                ["podman", "run", "--rm", "--user", "0", "--entrypoint", "python3", ref, "-c", PIP_OUTDATED],
+                "asking pip for outdated packages",
+                timeout=900,
+            )
+        )
+
+    def upgrade_leftovers(self, image: Image, work: Path) -> None:
+        """Add one layer for what the repository's recipe leaves behind: OS packages (most never upgrade the base)
+        and pip itself."""
+        steps = []
         left = self.os_upgrades(image.local)
-        if not left:
+        if left:
+            steps.append(OS_UPGRADE_LAYER[left[0].split()[0]])
+        for python, found in sorted(self.pip_outdated(image.local).items()):
+            if "pip" in found:
+                steps.append(PIP_SELF_UPGRADE.format(python=shlex.quote(python), version=shlex.quote(found["pip"])))
+        if not steps:
             return
         user = (self.inspect(image.local).get("Config") or {}).get("User") or "0"
         folder = work / "os-upgrade"
         folder.mkdir()
         (folder / "Containerfile").write_text(
-            f"FROM {image.local}\nUSER 0\nRUN {OS_UPGRADE_LAYER[left[0].split()[0]]}\nUSER {user}\n",
+            f"FROM {image.local}\nUSER 0\nRUN {' && '.join(steps)}\nUSER {user}\n",
             encoding="utf-8",
         )
         self.must(
             ["podman", "build", "--pull=never", "--layers=false", "-t", image.local, str(folder)],
-            "upgrading the OS packages", timeout=1800,
+            "upgrading what the recipe left behind", timeout=1800,
         )
 
     # ---- verify ----
@@ -584,7 +604,7 @@ class Refresher:
         if image.containerfile is None or not image.containerfile.is_file():
             return Outcome(image.name, "unmanaged", f"{image.repo.name} builds it some other way; update it by hand")
         record = state.setdefault(image.name, {})
-        reason, plan = self.plan(image, record)
+        reason, plan = self.plan(image, record, force=force)
         if not reason:
             return Outcome(image.name, "current")
         if not apply:
@@ -735,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("check", "refresh"))
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3], help="the git workspace")
     parser.add_argument("--only", action="append", help="an image name (repeatable)")
-    parser.add_argument("--force", action="store_true", help="retry a candidate that already failed")
+    parser.add_argument("--force", action="store_true", help="retry a failed candidate, and updates a rebuild could not apply")
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--no-alerts", action="store_true")
     args = parser.parse_args(argv)
