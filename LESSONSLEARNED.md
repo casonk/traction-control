@@ -2528,3 +2528,9 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
 ### 2026-11-29 — A known environment gap belongs in the operating rules, not only in lessons
 
 - Several lessons already recorded that agent shells lack the user bus, yet agents kept handing the user bare `systemctl --user` commands that failed. When a lesson changes how every command must be written, state it as a rule in `AGENTS.md` and the AGENTS template (see User-Scope systemd Commands).
+
+### 2026-11-29 — Strip Git's hook variables before running Git against another repository
+
+- Hooks export `GIT_DIR` (and often `GIT_INDEX_FILE`), which `git -C <dir>` does not override. A test that built a
+  temporary repository, run by a pre-push hook, set `core.bare=true` on the real one and replaced its index. Remove
+  those variables in the test setup and in any tool that clones or checks out elsewhere.

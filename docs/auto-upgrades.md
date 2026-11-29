@@ -15,6 +15,7 @@ just consumes that.
 | GitHub Actions pins | `dot-github` + Dependabot | Action versions are pinned once, in the reusable workflows, and Dependabot keeps them current. Callers do not pin actions. | `dot-github/.github/dependabot.yml` |
 | Browser server (Playwright, Node, base images) | `windshield` | A daily check rotates in new Playwright and Node releases, replaces served versions with their security patches, rebuilds when a base image's digest moves, verifies every version (Node client and a Python-client matrix on the latest three CPython), then promotes, with rollback and alerts. | `windshield/src/windshield/container_rotation.py` |
 | Consumer Playwright clients | `windshield` | Registered interpreters are moved to the newest served version after promotion, smoke-tested, and restored on failure. | `~/.config/windshield/consumers.txt` |
+| The portfolio's own K3s images (base images, OS packages such as ffmpeg, Python packages) | `traction-control` | A daily check rebuilds an image when its base moved or apt, apk or pip has something newer, from the application code already deployed. The candidate must hold the same application files, keep everything that worked, and pass the repository's verification before it is promoted; a failed verify afterwards puts the previous image back. | `scripts/k3s_image_refresh.py` |
 | Host OS packages and reboots | `fedora-debugg` | Scheduled `dnf` updates with a reboot only when needed, in a quiet window. | `fedora-debugg` (see its README) |
 
 ## Rules
@@ -40,6 +41,27 @@ just consumes that.
    they rebuild or restart nothing unless a version, patch or digest moved.
 7. **Elevated steps are handed over.** Agents cannot run `sudo`: tooling prepares
    everything and hands the exact root command to the user (see the Sudo Boundary).
+
+## K3s images
+
+`scripts/k3s_image_refresh.py check` reports what is out of date without changing the cluster; `refresh` acts.
+Install the daily timer from `config/clockwork/k3s-image-refresh.toml.template`.
+
+A repository is covered without further work when its `deploy/k3s/build-image.sh` names
+`IMAGE="localhost/<name>:<tag>"`, copies a Containerfile to `$WORK/Containerfile`, builds it with `podman build`
+and pushes through crew-chief's `push-image.sh` (`CREW_CHIEF_DIR`). What it should provide:
+
+| Script in `deploy/k3s/` | Used as |
+|---|---|
+| `verify.sh` | run before promotion (a deployment that fails it is left alone) and after (a failure rolls back) |
+| `verify-image.sh IMAGE` | optional: exercises a candidate before it reaches the live tag. Worth adding when `verify.sh` cannot test a new image without promoting it, such as a GPU render |
+
+Not covered, and reported by `check` where the cluster runs them from the local registry: images built another way
+(a custom build script, or none). Third-party images (Cilium, Prometheus, the registry, the CI runner controller)
+are pinned and updated by hand. The in-cluster registry keeps replaced layers until someone garbage collects it.
+
+An image held because "the application files would change" means no commit on the default branch matches what is
+running, for example because it was built from uncommitted source. Deploy that repository once by hand.
 
 ## Adopting this in a repository
 

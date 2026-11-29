@@ -16,6 +16,8 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-11-29] **K3s image refresh: first live run and follow-ups.** `scripts/k3s_image_refresh.py` is written and its build and compare steps were tried locally without promoting. Left: run `refresh --only <image>` for one image by hand and watch it promote and verify; install the timer from `config/clockwork/k3s-image-refresh.toml.template`; cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
+
 - [ ] [manual:2026-11-20] **Ask GitHub Support to purge the old commits left behind by the private-name history rewrite.**
   The history of seven public repositories (clockwork, crew-chief, intake, snowbridge, terminility, tradility, wiring-harness)
   was rewritten on 2026-11-20 and branches and tags are clean, but GitHub keeps the old commits reachable through hidden
