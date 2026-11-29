@@ -655,7 +655,10 @@ bash scripts/bug_sweep_agentic.sh
 
 The wrapper inventories clean code-focused repos, skips dirty worktrees by
 default, and runs a findings-first review. It is review-first by default, so
-target-repo edits are treated as exceptional rather than the normal outcome.
+source edits remain exceptional. Every confirmed finding is nevertheless
+deduplicated into the affected repository's canonical `BACKLOG.md` as a
+`[bug-sweep:YYYY-MM-DD]` pending or completed item. A custom prompt must retain
+the versioned backlog-capture contract marker or the wrapper refuses to run.
 
 To install the user-level systemd timer through `clockwork`, use:
 

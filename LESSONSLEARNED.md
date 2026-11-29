@@ -12,6 +12,26 @@
 
 ## Lessons
 
+### 2026-11-29 — A finding is not triaged until it reaches the owning backlog
+
+An unattended review summary and a local handoff preserve evidence, but neither
+creates executable work. Every confirmed bug-sweep finding must be deduplicated
+into the affected repository's canonical `BACKLOG.md`, including severity,
+risk, file references, and the missing guard or test. Keep speculative review
+notes out of backlogs, and make the sweep's final report account for each
+finding's backlog disposition.
+
+### 2026-11-26 — Invalidation and multi-step writes must survive work already in flight
+
+Clearing a cache does not cancel a background refresh that has already read the
+old state: that refresh can land afterward and make a completed write appear not
+to have happened. Fence refresh results with an invalidation generation under
+the same lock, and test the ordering with events. Likewise, a remote operation
+implemented as two writes is not atomic merely because calls are serialized. If
+the second write can fail, either use one provider operation, compensate the
+first write, or report and reconcile the partial result; never tell the user
+that nothing changed.
+
 ### 2026-11-24 — A removed worktree stays in the untracked portfolio index
 
 The workspace-root and `util-repos/` `AGENTS.md` files are not Git repositories. Deleting a worktree directory does not remove its table row, and a prose count of repositories stays wrong until the rows are recounted. After a worktree goes away, delete its row in both indexes and set the count to the number of remaining rows. Do not list a linked worktree as its own repository.

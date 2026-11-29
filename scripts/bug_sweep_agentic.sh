@@ -11,6 +11,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORTFOLIO_ROOT_DEFAULT="$(cd "${REPO_ROOT}/../.." && pwd)"
 PROMPT_FILE_DEFAULT="${REPO_ROOT}/config/prompts/bug-sweep-agentic.md"
+PROMPT_CONTRACT_MARKER="bug-sweep-backlog-contract:v1"
 PORTFOLIO_ROOT="${PORTFOLIO_ROOT:-${PORTFOLIO_ROOT_DEFAULT}}"
 LOG_DIR="${LOG_DIR:-${HOME}/.local/share/bug-sweep-agentic}"
 PROMPT_FILE="${PROMPT_FILE:-${PROMPT_FILE_DEFAULT}}"
@@ -60,7 +61,8 @@ Options:
   --model MODEL          Optional model override for the selected provider.
   --portfolio-root PATH  Override the portfolio scan root.
   --log-dir DIR          Override the run-log directory.
-  --prompt-file PATH     Override the maintenance prompt file.
+  --prompt-file PATH     Override the maintenance prompt file; it must retain
+                         the versioned backlog-capture contract marker.
   --force                Ignore dirty or busy worktrees and review them anyway.
   --help                 Show this help text.
 EOF
@@ -196,6 +198,8 @@ done
 command -v git >/dev/null 2>&1 || fail "git not found"
 [[ -d "${PORTFOLIO_ROOT}" ]] || fail "portfolio root does not exist: ${PORTFOLIO_ROOT}"
 [[ -f "${PROMPT_FILE}" ]] || fail "missing prompt file: ${PROMPT_FILE}"
+grep -Fq -- "${PROMPT_CONTRACT_MARKER}" "${PROMPT_FILE}" \
+  || fail "prompt file is missing required backlog-capture contract: ${PROMPT_CONTRACT_MARKER}"
 
 mkdir -p "${LOG_DIR}"
 LOCK_FILE="${LOG_DIR}/bug-sweep-agentic.lock"
