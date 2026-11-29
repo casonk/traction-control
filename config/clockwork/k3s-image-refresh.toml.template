@@ -1,7 +1,9 @@
 # Daily check that the portfolio's own K3s images are current (scripts/k3s_image_refresh.py): a rebuild happens
 # only when a base image, an OS package or a Python package moved, and is promoted only after it verifies.
-# Install: copy to config/clockwork/k3s-image-refresh.local.toml, replace __REPO_ROOT__, then
+# Install: copy to ~/.config/traction-control/k3s-image-refresh.local.toml (outside the repository), replace
+# __REPO_ROOT__, then
 #   clockwork install --manifest <that file> --target systemd-user
+# and give the job its limits and a longer job-guard timeout (docs/auto-upgrades.md, "K3s images").
 # Alerts use K3S_IMAGE_NOTIFY_{SIGNAL,TELEGRAM,GMAIL}_TARGET, or the job guard's targets when none are set.
 
 [[jobs]]

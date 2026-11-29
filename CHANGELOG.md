@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The K3s image refresh also upgrades pip itself when a recipe leaves it behind, `--force` now rebuilds for updates a previous rebuild could not apply, and the timer template's install steps keep the manifest outside the repository and name the limits and timeout the job needs.
+
 - Fix the weekly repository description sync reporting nearly every repository's `.github/repository.toml` as missing: it read the file with a POST, because `gh api` switches method when a field is given. It now forces GET.
 
 - Add `scripts/k3s_image_refresh.py` and its daily Clockwork timer template: the portfolio's own K3s images are rebuilt when a base image, OS package or Python package moves, from the application code already deployed, verified, rolled out, and rolled back if verification fails. See `docs/auto-upgrades.md`.
