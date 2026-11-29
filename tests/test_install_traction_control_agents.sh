@@ -14,6 +14,7 @@ TEST_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/traction-control-tests.XXXXXX")"
 FAKE_BIN="${TEST_ROOT}/fake-bin"
 COMMAND_LOG="${TEST_ROOT}/commands.log"
 ORIGINAL_PATH="${PATH}"
+BUG_SWEEP_PROMPT="${REPO_ROOT}/config/prompts/bug-sweep-agentic.md"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -1569,6 +1570,52 @@ ${REPO_ROOT}/scripts/archility-weekly.sh
   assert_status 0 "archility weekly executes safely under /bin/bash"
 }
 
+test_bug_sweep_backlog_contract() {
+  local invalid_prompt="${TEST_ROOT}/bug-sweep-prompt-without-backlog-contract.md"
+  local empty_portfolio="${TEST_ROOT}/bug-sweep-contract-empty-portfolio"
+
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    'bug-sweep-backlog-contract:v1' \
+    "bug-sweep prompt carries the versioned backlog contract"
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    'Backlog capture is mandatory for confirmed findings.' \
+    "bug-sweep prompt requires confirmed findings in canonical backlogs"
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    '[bug-sweep:YYYY-MM-DD]' \
+    "bug-sweep backlog items carry a dated provenance tag"
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    'if an equivalent item already exists, do not duplicate it' \
+    "bug-sweep prompt deduplicates existing backlog work"
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    'do not add speculative, style-only, or unverified observations to a backlog' \
+    "bug-sweep prompt keeps speculative review notes out of backlogs"
+  assert_file_contains \
+    "${BUG_SWEEP_PROMPT}" \
+    'whether the item was added, updated, already present, or marked done' \
+    "bug-sweep final report accounts for every backlog disposition"
+
+  printf 'review candidates and report findings\n' > "${invalid_prompt}"
+  mkdir -p "${empty_portfolio}"
+  run_command env \
+    PATH="${FAKE_BIN}:${ORIGINAL_PATH}" \
+    TEST_COMMAND_LOG="${COMMAND_LOG}" \
+    HOME="${TEST_ROOT}/wrapper-home" \
+    PORTFOLIO_ROOT="${empty_portfolio}" \
+    LOG_DIR="${TEST_ROOT}/logs/bug-invalid-prompt" \
+    /bin/bash "${REPO_ROOT}/scripts/bug_sweep_agentic.sh" \
+      --provider codex \
+      --prompt-file "${invalid_prompt}"
+  assert_status 1 "bug-sweep wrapper rejects a prompt without the backlog contract"
+  assert_output_contains \
+    'prompt file is missing required backlog-capture contract' \
+    "bug-sweep wrapper explains the rejected prompt"
+}
+
 write_command_stubs
 
 run_command /bin/bash -n "${INSTALLER}"
@@ -1610,6 +1657,7 @@ test_reconciliation_fail_closed
 test_launchd_transaction_failures
 test_launchd_runner
 test_bash32_wrapper_smokes
+test_bug_sweep_backlog_contract
 
 printf '# tests: %s passed, %s failed\n' "${PASS_COUNT}" "${FAIL_COUNT}"
 if (( FAIL_COUNT > 0 )); then

@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Make the daily bug sweep record every confirmed finding in the affected repository's canonical `BACKLOG.md`, deduplicating existing work and keeping speculative review notes out. The wrapper now rejects custom prompts that omit the versioned backlog-capture contract.
+
 - Fix the weekly repository description sync reporting nearly every repository's `.github/repository.toml` as missing: it read the file with a POST, because `gh api` switches method when a field is given. It now forces GET.
 
 - Add `scripts/k3s_image_refresh.py` and its daily Clockwork timer template: the portfolio's own K3s images are rebuilt when a base image, OS package or Python package moves, from the application code already deployed, verified, rolled out, and rolled back if verification fails. See `docs/auto-upgrades.md`.
