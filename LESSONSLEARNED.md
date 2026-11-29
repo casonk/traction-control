@@ -12,6 +12,15 @@
 
 ## Lessons
 
+### 2026-11-29 — A wrapper around a CLI needs one test against the CLI's own defaults
+
+`gh api` sends a GET, but switches to POST as soon as `-f` or `-F` adds a field. A settings read
+passed `-f ref=...` without `-X GET`, got 404, and reported the file as missing. Its tests mocked the
+wrapper and asserted the same wrong arguments, so they passed. The error looked minor while the read
+was rare and covered 54 repositories once every repository was read. Pass `-X GET` with fields, give
+at least one test a stand-in executable that reproduces the tool's defaults, and treat a sudden mass
+of "missing" findings as a fault in the checker until one is confirmed by hand.
+
 ### 2026-11-29 — An automated upgrade must leave every launch path working, and prove it
 
 A daily job upgraded the Playwright client in registered environments and verified each one only against
