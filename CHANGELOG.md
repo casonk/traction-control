@@ -5,6 +5,12 @@ All notable changes to `traction-control` are documented here.
 ## Unreleased
 
 - Make the daily bug sweep record every confirmed finding in the affected repository's canonical `BACKLOG.md`, deduplicating existing work and keeping speculative review notes out. The wrapper now rejects custom prompts that omit the versioned backlog-capture contract.
+
+- Fix the weekly repository description sync reporting nearly every repository's `.github/repository.toml` as missing: it read the file with a POST, because `gh api` switches method when a field is given. It now forces GET.
+
+- Add `scripts/k3s_image_refresh.py` and its daily Clockwork timer template: the portfolio's own K3s images are rebuilt when a base image, OS package or Python package moves, from the application code already deployed, verified, rolled out, and rolled back if verification fails. See `docs/auto-upgrades.md`.
+
+- Agents must always give `systemctl --user` and `systemd-run --user` commands with `XDG_RUNTIME_DIR` set inline (AGENTS.md and the AGENTS template).
 - The weekly repository description sync also applies topics from each repository's merged `.github/repository.toml` when GitHub's list differs. It still fills only an empty description, and it does not invent a topic list, change branch rules, or unarchive a repository.
 - Run `scripts/resource_limits.py check --no-journal` from `scripts/portfolio-audit.sh`. An unapproved raise, a missing baseline, or an edited audit log fails the audit; warning lines are shown and do not. The user-journal peak scan stays on a weekly timer, `resource-limits-observe-weekly`, installed by `scripts/install_resource_limits_observe_systemd.sh`. The timer prints peaks and then runs `check`, and it does not raise a limit.
 - `check_ci_python_versions.py` now also flags a literal `matrix: python-version: [...]` list (it only saw `python-versions:`), and reports CI Python versions or a `requires-python` floor below the floor of a sibling `casonk/<pkg>` the repo installs (e.g. dyno-lab, >=3.11). `--strict` makes it usable as a pre-commit hook; this is how one repository stayed pinned to 3.10 and failed every CI run.

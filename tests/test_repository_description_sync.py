@@ -5,7 +5,11 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import json
+import os
 import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -80,6 +84,8 @@ class DescriptionSyncTests(unittest.TestCase):
             gh_api.call_args_list,
             [
                 call(
+                    "-X",
+                    "GET",
                     "repos/owner/repo/contents/.github/repository.toml",
                     "-f",
                     "ref=main",
@@ -94,6 +100,30 @@ class DescriptionSyncTests(unittest.TestCase):
             ],
         )
         self.assertIn("1 applied", output.getvalue())
+
+    def test_settings_are_read_with_a_get_request(self) -> None:
+        """Run the real wrapper against a `gh` that picks the method as `gh` does."""
+        payload = json.dumps(encoded_settings())
+        fake = textwrap.dedent(f"""\
+            #!{sys.executable}
+            import sys
+            args = sys.argv[1:]
+            method = args[args.index("-X") + 1] if "-X" in args else None
+            if method is None:
+                method = "POST" if {{"-f", "-F"}} & set(args) else "GET"
+            if method != "GET":
+                sys.exit("gh: Not Found (HTTP 404)")
+            print({payload!r})
+            """)
+        with tempfile.TemporaryDirectory() as directory:
+            gh = Path(directory) / "gh"
+            gh.write_text(fake, encoding="utf-8")
+            gh.chmod(0o700)
+            with patch.dict(os.environ, {"GH": str(gh)}):
+                settings = repository_description_sync.read_remote_settings("owner/repo", "main")
+
+        self.assertIsNotNone(settings)
+        self.assertEqual(settings.description, "A useful description.")
 
     def test_archived_missing_description_is_reported_without_mutation(self) -> None:
         with (
@@ -172,6 +202,8 @@ class DescriptionSyncTests(unittest.TestCase):
             gh_api.call_args_list,
             [
                 call(
+                    "-X",
+                    "GET",
                     "repos/owner/repo/contents/.github/repository.toml",
                     "-f",
                     "ref=main",

@@ -12,6 +12,27 @@
 
 ## Lessons
 
+### 2026-11-29 — A wrapper around a CLI needs one test against the CLI's own defaults
+
+`gh api` sends a GET, but switches to POST as soon as `-f` or `-F` adds a field. A settings read
+passed `-f ref=...` without `-X GET`, got 404, and reported the file as missing. Its tests mocked the
+wrapper and asserted the same wrong arguments, so they passed. The error looked minor while the read
+was rare and covered 54 repositories once every repository was read. Pass `-X GET` with fields, give
+at least one test a stand-in executable that reproduces the tool's defaults, and treat a sudden mass
+of "missing" findings as a fault in the checker until one is confirmed by hand.
+
+### 2026-11-29 — An automated upgrade must leave every launch path working, and prove it
+
+A daily job upgraded the Playwright client in registered environments and verified each one only against
+the containerized browser server. Scripts in one repository also launch a local browser, which needs a
+matching browser build that was never downloaded, so the upgrade silently broke their login recovery.
+It surfaced two days later, when a weekly credential expired and the fallback could not start, and then
+stayed broken for a week because failure notices looked like success notices. When automation upgrades a
+client library, install whatever it downloads separately, test every way consumers use it (local launch
+as well as remote), restore the old version if any fails, and re-check on each run so later drift is
+caught before it is needed. A failure notice must differ from a success notice, reach a channel that
+alerts, and keep its own send errors in the journal.
+
 ### 2026-11-29 — A finding is not triaged until it reaches the owning backlog
 
 An unattended review summary and a local handoff preserve evidence, but neither
@@ -2532,3 +2553,13 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   fingerprint key after reboot, but the credential UI still fetched its own login token from the locked daemon and
   restart-looped. Seal only a narrow UI token separately, deliver it through a systemd credential, keep the vault
   password interactive, and fail closed when the configured credential is missing or empty.
+
+### 2026-11-29 — A known environment gap belongs in the operating rules, not only in lessons
+
+- Several lessons already recorded that agent shells lack the user bus, yet agents kept handing the user bare `systemctl --user` commands that failed. When a lesson changes how every command must be written, state it as a rule in `AGENTS.md` and the AGENTS template (see User-Scope systemd Commands).
+
+### 2026-11-29 — Strip Git's hook variables before running Git against another repository
+
+- Hooks export `GIT_DIR` (and often `GIT_INDEX_FILE`), which `git -C <dir>` does not override. A test that built a
+  temporary repository, run by a pre-push hook, set `core.bare=true` on the real one and replaced its index. Remove
+  those variables in the test setup and in any tool that clones or checks out elsewhere.
