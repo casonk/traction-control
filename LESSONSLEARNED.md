@@ -2579,3 +2579,7 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   agent handed over relative commands. When a rule changes how commands are written, also add it to
   the workspace and category `AGENTS.md` (and their separate `CLAUDE.md` copies) and fix the
   examples in repository files.
+
+### 2026-11-30 — Stacked start conditions: the cruder one decides
+
+- Two `ExecCondition=` guards run in order, so the older one-heavy-job-at-a-time rule deferred jobs before central-ecu's budget queue ever saw them, retrying blindly while a long job ran. Find which guard wrote the deferral before tuning either, and give any rule that defers a way to count the wait and yield to it.

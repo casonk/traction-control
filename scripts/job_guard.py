@@ -25,6 +25,14 @@ for a cool, idle machine and run one at a time. Light jobs are cheap enough to
 run alongside anything and wait only when the processor is near its limit.
 Exempt jobs are never held.
 
+Waiting earns priority. Each deferral is counted until the job starts, even
+across a dropped trigger. A heavy job deferred ``priority_after_deferrals``
+times stops waiting for other heavy jobs, provided central-ecu's check follows
+this one to admit it against its resource budget. Deferred
+``hold_others_after_deferrals`` times, it also makes other heavy jobs that have
+not started wait for it, and retries sooner. Running jobs are never
+interrupted, and heat and load still apply.
+
 A sensor that cannot be read never blocks a job. Protection that turns every
 missing reading into "do not run" would stop the portfolio on the first
 machine without that sensor.
@@ -52,8 +60,11 @@ NOTIFY_UNIT = "job-guard-notify.service"
 CLASSES = ("heavy", "light", "exempt")
 _TIMEOUT = re.compile(r"^[1-9][0-9]*(s|min|h)$")
 _UNIT = re.compile(r"^[A-Za-z0-9:_.@\\-]+\.service$")
+_ECU_CHECK = re.compile(r"^\s*ExecCondition\s*=.*\bcentral_ecu\s+check\b", re.M)
 _CPU_ZONE_TYPES = ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "soc-thermal")
 _CPU_HWMON_NAMES = ("coretemp", "k10temp", "zenpower", "cpu_thermal")
+# A hold lapses this long after a retry that never came, e.g. one lost to a reboot.
+HOLD_GRACE_SECONDS = 300
 
 CONFIG_HOME = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
@@ -75,6 +86,9 @@ class Limits:
     retry_minutes: int = 20
     retry_jitter_minutes: int = 10
     max_deferrals: int = 6
+    priority_after_deferrals: int = 2
+    hold_others_after_deferrals: int = 4
+    held_retry_minutes: int = 10
 
 
 @dataclass(frozen=True)
@@ -118,8 +132,12 @@ def _policy(table: dict, base: UnitPolicy, where: str) -> UnitPolicy:
     timeout = table.get("timeout", base.timeout)
     if timeout in ("", "none", False):
         timeout = None
-    if timeout is not None and not (isinstance(timeout, str) and _TIMEOUT.match(timeout)):
-        raise GuardError(f"{where}: timeout must look like 90s, 30min or 3h, or be \"none\"")
+    if timeout is not None and not (
+        isinstance(timeout, str) and _TIMEOUT.match(timeout)
+    ):
+        raise GuardError(
+            f'{where}: timeout must look like 90s, 30min or 3h, or be "none"'
+        )
     return UnitPolicy(job_class=job_class, timeout=timeout)
 
 
@@ -144,11 +162,15 @@ def load_config(path: Path) -> Config:
         values[key] = type(getattr(Limits(), key))(value)
     limits = Limits(**values)
     if limits.cpu_temp_critical_c < limits.cpu_temp_hot_c:
-        raise GuardError(f"{path}: cpu_temp_critical_c must not be below cpu_temp_hot_c")
+        raise GuardError(
+            f"{path}: cpu_temp_critical_c must not be below cpu_temp_hot_c"
+        )
 
     default = _policy(document.get("defaults", {}), UnitPolicy(), f"{path}: [defaults]")
     units = {
-        name.removesuffix(".service"): _policy(table, default, f"{path}: [units.{name!r}]")
+        name.removesuffix(".service"): _policy(
+            table, default, f"{path}: [units.{name!r}]"
+        )
         for name, table in document.get("units", {}).items()
     }
     return Config(limits=limits, default=default, units=units)
@@ -172,14 +194,18 @@ def read_cpu_temp(sys_class: Path = Path("/sys/class")) -> float | None:
     with contextlib.suppress(Exception):
         for zone in sorted((sys_class / "thermal").glob("thermal_zone*")):
             with contextlib.suppress(Exception):
-                if (zone / "type").read_text(encoding="utf-8").strip() in _CPU_ZONE_TYPES:
+                if (zone / "type").read_text(
+                    encoding="utf-8"
+                ).strip() in _CPU_ZONE_TYPES:
                     temp = _millidegrees(zone / "temp")
                     if temp is not None:
                         return temp
     with contextlib.suppress(Exception):
         for chip in sorted((sys_class / "hwmon").glob("hwmon*")):
             with contextlib.suppress(Exception):
-                if (chip / "name").read_text(encoding="utf-8").strip() in _CPU_HWMON_NAMES:
+                if (chip / "name").read_text(
+                    encoding="utf-8"
+                ).strip() in _CPU_HWMON_NAMES:
                     temp = _millidegrees(chip / "temp1_input")
                     if temp is not None:
                         return temp
@@ -209,7 +235,9 @@ def read_readings() -> Readings:
     load = None
     with contextlib.suppress(Exception):
         load = os.getloadavg()[0] / (os.cpu_count() or 1)
-    return Readings(load_per_core=load, cpu_temp_c=read_cpu_temp(), gpu_temp_c=read_gpu_temp())
+    return Readings(
+        load_per_core=load, cpu_temp_c=read_cpu_temp(), gpu_temp_c=read_gpu_temp()
+    )
 
 
 # -- decision ----------------------------------------------------------------
@@ -221,6 +249,7 @@ def decide(
     limits: Limits,
     *,
     earlier_heavy_peers: list[str] | None = None,
+    yield_to: list[str] | None = None,
 ) -> tuple[bool, str]:
     """Return (run now?, reason). Pure: every input is passed in."""
     if policy.job_class == "exempt":
@@ -228,7 +257,10 @@ def decide(
 
     cpu = readings.cpu_temp_c
     if cpu is not None and cpu >= limits.cpu_temp_critical_c:
-        return False, f"CPU {cpu:.0f} C is at or above the {limits.cpu_temp_critical_c:.0f} C limit"
+        return (
+            False,
+            f"CPU {cpu:.0f} C is at or above the {limits.cpu_temp_critical_c:.0f} C limit",
+        )
     if policy.job_class == "light":
         return True, "light job, machine below the critical temperature"
 
@@ -239,9 +271,20 @@ def decide(
         return False, f"GPU {gpu:.0f} C is at or above {limits.gpu_temp_hot_c:.0f} C"
     load = readings.load_per_core
     if load is not None and load >= limits.load_per_core_busy:
-        return False, f"load {load:.2f} per core is at or above {limits.load_per_core_busy:.2f}"
+        return (
+            False,
+            f"load {load:.2f} per core is at or above {limits.load_per_core_busy:.2f}",
+        )
     if earlier_heavy_peers:
-        return False, f"another heavy job is running: {', '.join(sorted(earlier_heavy_peers))}"
+        return (
+            False,
+            f"another heavy job is running: {', '.join(sorted(earlier_heavy_peers))}",
+        )
+    if yield_to:
+        return (
+            False,
+            f"making way for a longer-delayed job: {', '.join(sorted(yield_to))}",
+        )
     return True, "machine is cool and idle"
 
 
@@ -253,7 +296,9 @@ def peers_to_wait_for(unit: str, own_start: int, peers: list[Peer]) -> list[str]
     time, then by name, means exactly one of them proceeds.
     """
     mine = (own_start, unit)
-    return [p.name for p in peers if p.name != unit and (p.started_monotonic, p.name) < mine]
+    return [
+        p.name for p in peers if p.name != unit and (p.started_monotonic, p.name) < mine
+    ]
 
 
 # -- systemd -----------------------------------------------------------------
@@ -282,6 +327,54 @@ def active_units(units: list[str]) -> dict[str, int]:
             started = props.get("InactiveExitTimestampMonotonic", "0")
             result[props.get("Id", "")] = int(started) if started.isdigit() else 0
     return result
+
+
+def followed_by_ecu(unit_dir: Path, unit: str) -> bool:
+    """True when a drop-in also runs ``central_ecu check``, which enforces a budget."""
+    for dropin in (unit_dir / f"{unit}.d").glob("*.conf"):
+        with contextlib.suppress(OSError):
+            if _ECU_CHECK.search(dropin.read_text(encoding="utf-8", errors="replace")):
+                return True
+    return False
+
+
+def priority(state: dict) -> int:
+    """Deferrals since the job last started, including those of dropped triggers."""
+    return int(state.get("deferrals", 0)) + int(state.get("carried", 0))
+
+
+def has_priority(state: dict, limits: Limits, budgeted: bool) -> bool:
+    """Whether a job has waited enough to stop waiting for other heavy jobs."""
+    return budgeted and priority(state) >= limits.priority_after_deferrals
+
+
+def _rank(unit: str, state: dict) -> tuple[int, float, str]:
+    """Sort key among waiting jobs; the smallest goes first."""
+    return (-priority(state), float(state.get("first_deferred_at", float("inf"))), unit)
+
+
+def holding_jobs(
+    unit: str, heavy: list[str], state_dir: Path, limits: Limits, now: float
+) -> list[str]:
+    """Delayed heavy jobs that ``unit`` must let go first.
+
+    A job holds others only while a retry is pending for it: a dropped trigger
+    or a lost retry timer must never stop the rest of the schedule. Ranking the
+    waiting jobs means two of them can never hold each other.
+    """
+    mine = _rank(unit, read_state(state_dir, unit))
+    ahead = []
+    for other in heavy:
+        state = read_state(state_dir, other)
+        if (
+            other != unit
+            and state.get("deferrals")
+            and priority(state) >= limits.hold_others_after_deferrals
+            and now <= float(state.get("retry_at", 0)) + HOLD_GRACE_SECONDS
+            and _rank(other, state) < mine
+        ):
+            ahead.append(other)
+    return ahead
 
 
 def schedule_retry(unit: str, minutes: int) -> bool:
@@ -341,7 +434,9 @@ def record_event(state_dir: Path, event: dict) -> None:
 def guarded_units(state_dir: Path) -> dict[str, str]:
     """Unit name -> class, as recorded by the last ``install``."""
     with contextlib.suppress(Exception):
-        return json.loads((state_dir / "guarded-units.json").read_text(encoding="utf-8"))
+        return json.loads(
+            (state_dir / "guarded-units.json").read_text(encoding="utf-8")
+        )
     return {}
 
 
@@ -358,33 +453,57 @@ def check(
     retry=schedule_retry,
     now: float | None = None,
     rng: random.Random | None = None,
+    budgeted: bool | None = None,
 ) -> tuple[int, str]:
     """Decide for one unit, record the outcome, and schedule a retry on deferral."""
     policy = config.policy(unit)
     readings = read_readings() if readings is None else readings
+    now = time.time() if now is None else now
     waiting_for: list[str] = []
+    yield_to: list[str] = []
     if policy.job_class == "heavy":
         heavy = [u for u, c in guarded_units(state_dir).items() if c == "heavy"]
         if active is None:
             active = active_units(sorted(set(heavy) | {unit}))
-        peers = [Peer(name, started) for name, started in active.items() if name in heavy]
+        peers = [
+            Peer(name, started) for name, started in active.items() if name in heavy
+        ]
         waiting_for = peers_to_wait_for(unit, active.get(unit, 0), peers)
-
-    run, reason = decide(policy, readings, config.limits, earlier_heavy_peers=waiting_for)
-    if run:
-        write_state(state_dir, unit, None)
-        return RUN, f"{unit}: starting ({reason})"
+        yield_to = holding_jobs(unit, heavy, state_dir, config.limits, now)
 
     state = read_state(state_dir, unit)
+    passed = ""
+    if waiting_for:
+        if budgeted is None:
+            budgeted = followed_by_ecu(DEFAULT_UNIT_DIR, unit)
+        if has_priority(state, config.limits, budgeted):
+            passed = (
+                f"; deferred {priority(state)}x, so central-ecu decides whether it fits "
+                f"beside {', '.join(sorted(waiting_for))}"
+            )
+            waiting_for = []
+
+    run, reason = decide(
+        policy,
+        readings,
+        config.limits,
+        earlier_heavy_peers=waiting_for,
+        yield_to=yield_to,
+    )
+    if run:
+        write_state(state_dir, unit, None)
+        return RUN, f"{unit}: starting ({reason}{passed})"
+
     count = int(state.get("deferrals", 0)) + 1
     if count > config.limits.max_deferrals:
         # Stop chasing this trigger; the unit's own timer will fire again on
         # schedule. Running anyway would defeat the point of the guard.
-        write_state(state_dir, unit, None)
+        # Its priority is kept, so the next scheduled run does not start over.
+        write_state(state_dir, unit, {"carried": priority(state)})
         record_event(
             state_dir,
             {
-                "t": now or time.time(),
+                "t": now,
                 "kind": "dropped",
                 "unit": unit,
                 "deferrals": config.limits.max_deferrals,
@@ -396,19 +515,33 @@ def check(
             "waiting for its next scheduled run"
         )
     rng = rng or random.Random()
-    minutes = config.limits.retry_minutes + rng.randint(0, config.limits.retry_jitter_minutes)
+    if (
+        policy.job_class == "heavy"
+        and count + int(state.get("carried", 0))
+        >= config.limits.hold_others_after_deferrals
+    ):
+        minutes = config.limits.held_retry_minutes  # others are waiting on it
+    else:
+        minutes = config.limits.retry_minutes + rng.randint(
+            0, config.limits.retry_jitter_minutes
+        )
     scheduled = retry(unit, minutes)
     write_state(
         state_dir,
         unit,
         {
+            **({"carried": state["carried"]} if "carried" in state else {}),
             "deferrals": count,
-            "first_deferred_at": state.get("first_deferred_at", now or time.time()),
+            "first_deferred_at": state.get("first_deferred_at", now),
+            **({"retry_at": now + minutes * 60} if scheduled else {}),
             "last_reason": reason,
         },
     )
     tail = f"retry in {minutes} min" if scheduled else "could not schedule a retry"
-    return DEFER, f"{unit}: deferred {count}/{config.limits.max_deferrals} ({reason}); {tail}"
+    return (
+        DEFER,
+        f"{unit}: deferred {count}/{config.limits.max_deferrals} ({reason}); {tail}",
+    )
 
 
 def timer_driven_services(unit_dir: Path) -> list[str]:
@@ -423,7 +556,9 @@ def timer_driven_services(unit_dir: Path) -> list[str]:
         template = re.sub(r"@[^.]*\.service$", "@.service", target)
         if target == NOTIFY_UNIT:
             continue  # the notifier must still run when every other job is deferred
-        if _UNIT.match(target) and ((unit_dir / target).exists() or (unit_dir / template).exists()):
+        if _UNIT.match(target) and (
+            (unit_dir / target).exists() or (unit_dir / template).exists()
+        ):
             services.add(target)
     return sorted(services)
 
@@ -439,7 +574,9 @@ def _unit_text(unit_dir: Path, unit: str) -> str:
 
 def _declares_timeout(unit_dir: Path, unit: str) -> bool:
     return bool(
-        re.search(r"^\s*(TimeoutStartSec|RuntimeMaxSec)\s*=", _unit_text(unit_dir, unit), re.M)
+        re.search(
+            r"^\s*(TimeoutStartSec|RuntimeMaxSec)\s*=", _unit_text(unit_dir, unit), re.M
+        )
     )
 
 
@@ -485,7 +622,13 @@ def render_dropin(
 
 
 def install(
-    unit_dir: Path, config: Config, state_dir: Path, script: Path, *, remove: bool, dry_run: bool
+    unit_dir: Path,
+    config: Config,
+    state_dir: Path,
+    script: Path,
+    *,
+    remove: bool,
+    dry_run: bool,
 ) -> list[str]:
     """Write (or remove) the drop-in for every timer-driven service."""
     report: list[str] = []
@@ -515,7 +658,8 @@ def install(
         )
         limit = "own limit kept" if own else (policy.timeout or "no limit")
         report.append(
-            f"{unit}: {policy.job_class}, {limit}" + (", own check kept" if native else "")
+            f"{unit}: {policy.job_class}, {limit}"
+            + (", own check kept" if native else "")
         )
         recorded[unit] = policy.job_class
         if dry_run:
@@ -544,13 +688,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_check = sub.add_parser("check", help="ExecCondition entry point for one unit.")
     p_check.add_argument("--unit", required=True)
 
-    p_install = sub.add_parser("install", help="Write the drop-in for timer-driven services.")
+    p_install = sub.add_parser(
+        "install", help="Write the drop-in for timer-driven services."
+    )
     p_install.add_argument("--unit-dir", type=Path, default=DEFAULT_UNIT_DIR)
-    p_install.add_argument("--remove", action="store_true", help="Remove the drop-ins instead.")
+    p_install.add_argument(
+        "--remove", action="store_true", help="Remove the drop-ins instead."
+    )
     p_install.add_argument("--dry-run", action="store_true")
-    p_install.add_argument("--no-reload", action="store_true", help="Skip systemctl daemon-reload.")
+    p_install.add_argument(
+        "--no-reload", action="store_true", help="Skip systemctl daemon-reload."
+    )
 
-    sub.add_parser("status", help="Show readings and what each guarded job would do now.")
+    sub.add_parser(
+        "status", help="Show readings and what each guarded job would do now."
+    )
     return parser
 
 
@@ -587,16 +739,27 @@ def main(argv: list[str] | None = None) -> int:
         active = active_units(sorted(units))
         for unit, job_class in sorted(units.items()):
             heavy_peers = [u for u in active if units.get(u) == "heavy" and u != unit]
+            state = read_state(args.state_dir, unit)
+            if has_priority(
+                state, config.limits, followed_by_ecu(DEFAULT_UNIT_DIR, unit)
+            ):
+                heavy_peers = []
+            heavy = [u for u, c in units.items() if c == "heavy"]
+            ahead = holding_jobs(
+                unit, heavy, args.state_dir, config.limits, time.time()
+            )
             run, reason = decide(
                 config.policy(unit),
                 readings,
                 config.limits,
                 earlier_heavy_peers=heavy_peers if job_class == "heavy" else None,
+                yield_to=ahead if job_class == "heavy" else None,
             )
-            state = read_state(args.state_dir, unit)
-            waiting = f" [deferred {state['deferrals']}x]" if state.get("deferrals") else ""
+            waiting = f" [deferred {priority(state)}x]" if priority(state) else ""
             running = " [running]" if unit in active else ""
-            print(f"  {'run  ' if run else 'defer'} {unit} ({job_class}){running}{waiting}: {reason}")
+            print(
+                f"  {'run  ' if run else 'defer'} {unit} ({job_class}){running}{waiting}: {reason}"
+            )
         if not units:
             print("  no guarded units recorded; run: job_guard.py install")
         return 0
