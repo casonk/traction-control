@@ -16,6 +16,11 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [bug-sweep:2026-11-29] **High — never prune complete Restic history after an incomplete snapshot.**
+  `backup_one` accepts Restic exit 3 and returns only a warning string, so `cmd_backup` keeps `failed == 0` and immediately
+  runs `forget --prune` (`scripts/state_restic_backup.py:143-184`). An unreadable-file run can therefore delete older
+  complete snapshots while the newest retained snapshot is incomplete. Propagate completeness as structured status, skip
+  retention on any incomplete dataset, and add a regression test that exit 3 never invokes forget/prune.
 - [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. Left: check the first unattended runs; redeploy images held for uncommitted source; cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
 
 - [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
