@@ -255,7 +255,10 @@ you own, with one ephemeral runner at a time. Never enroll a public repository o
   service account token and no host mounts.
 - `scripts/install_k3s_arc_runner.sh controller` installs the pinned controller. `scale-set OWNER/REPO NAME TOKEN_FILE`
   registers one repository-scoped scale set (refuses a public repository); `status` and `remove NAME` complete it.
-  The runner image is `localhost:5000/arc-runner:<version>`, built by `scripts/build_k3s_arc_runner_image.sh` from
+  The runner image is `localhost:5000/arc-runner:<version>`, built by `deploy/k3s/build-image.sh` (also reached as
+  `scripts/build_k3s_arc_runner_image.sh`) and kept current by the daily image refresh ([auto-upgrades](auto-upgrades.md)):
+  its check pod always pulls, so the node picks up a new build under the same tag. To move to a new runner version,
+  change it in the build script, the Containerfile, `verify-image.sh` and the scale-set template. It is built from
   `config/github-runners/k3s/runner-image/Containerfile`: the upstream runner plus `shellcheck`, `age`, `ruby` and `jq`.
   A runner pod has no `sudo`, so anything a job needs from the OS must be in that image. `RUNNER_TOOL_CACHE` points at a
   writable path so `actions/setup-python` can install interpreters without root, and an in-memory `/run/user/1001`

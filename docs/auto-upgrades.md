@@ -54,13 +54,17 @@ A rebuild also upgrades what a repository's recipe leaves behind, in one more la
 every interpreter. Other Python packages move only as far as the recipe's own requirements allow.
 
 A repository is covered without further work when its `deploy/k3s/build-image.sh` names
-`IMAGE="localhost/<name>:<tag>"`, copies a Containerfile to `$WORK/Containerfile`, builds it with `podman build`
-and pushes through crew-chief's `push-image.sh` (`CREW_CHIEF_DIR`). What it should provide:
+`IMAGE="localhost/<name>:<tag>"`, copies a Containerfile (from `$HERE` or `$REPO`) to `$WORK/Containerfile`,
+builds it with `podman build` and pushes through crew-chief's `push-image.sh` (`CREW_CHIEF_DIR`). What it should provide:
 
 | Script in `deploy/k3s/` | Used as |
 |---|---|
 | `verify.sh` | run before promotion (a deployment that fails it is left alone) and after (a failure rolls back) |
 | `verify-image.sh IMAGE` | optional: exercises a candidate before it reaches the live tag. Worth adding when `verify.sh` cannot test a new image without promoting it, such as a GPU render |
+
+A recipe with no `COPY` or `ADD` is a tool image, such as the CI runner (`deploy/k3s/build-image.sh` here): there is
+no application code to compare, so it is rebuilt from the current recipe and its verification scripts are what
+protect it.
 
 Not covered, and reported by `check` where the cluster runs them from the local registry: images built another way
 (a custom build script, or none). Third-party images (Cilium, Prometheus, the registry, the CI runner controller)
