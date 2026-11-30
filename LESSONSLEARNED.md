@@ -12,6 +12,13 @@
 
 ## Lessons
 
+### 2026-11-30 — A partial result must not compete with complete ones in retention
+
+`restic backup` exits 3 and still saves a snapshot when it cannot read a file. The wrapper added a note to its message and
+went on to `forget --prune`. Skipping that one prune is not enough: a later good run would still treat the partial
+snapshot as an ordinary candidate for the week's or month's keeper. Return completeness as data, fail the run, and mark
+the partial snapshot so retention groups it apart. Test it against the real tool, with a file that disappears mid-run.
+
 ### 2026-11-29 — A wrapper around a CLI needs one test against the CLI's own defaults
 
 `gh api` sends a GET, but switches to POST as soon as `-f` or `-F` adds a field. A settings read

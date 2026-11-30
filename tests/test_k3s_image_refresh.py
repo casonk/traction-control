@@ -6,6 +6,7 @@ needs a cluster or builds an image.
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -414,6 +415,14 @@ class Alerts(RefreshCase):
 
 
 class Scripts(unittest.TestCase):
+    def test_results_reach_a_pipe_as_they_happen(self) -> None:
+        stream = io.TextIOWrapper(io.BytesIO())
+        with tempfile.TemporaryDirectory() as root, mock.patch("sys.stdout", stream), mock.patch.object(
+            refresh.Refresher, "unmanaged", return_value=[]
+        ):
+            self.assertEqual(refresh.main(["check", "--root", root, "--state-dir", root]), 0)
+        self.assertTrue(stream.line_buffering)
+
     def test_commands_do_not_inherit_the_repository_a_git_hook_points_at(self) -> None:
         with mock.patch.dict("os.environ", {"GIT_DIR": "/nonexistent", "GIT_INDEX_FILE": "/nonexistent/index"}):
             done = refresh.run_command(["sh", "-c", 'printf %s "${GIT_DIR-}${GIT_INDEX_FILE-}"'])
