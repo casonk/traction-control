@@ -43,7 +43,7 @@ elevated command(s) to the user to run themselves rather than retrying `sudo`.
 
 Do not claim a sudo-backed live change was applied until the user shares the
 result. Write handed-off commands with absolute paths, including `/usr/bin/sudo`, so they paste
-from any directory.
+from any directory. Tracked docs write the repository root as `<repo>` instead of a local path.
 
 Hand off more than one dependent command as a single script (`set -euo pipefail`, `--dry-run`,
 preconditions checked first, backups, a verified end state, exit non-zero on failure) and give the

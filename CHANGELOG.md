@@ -5,6 +5,7 @@ All notable changes to `traction-control` are documented here.
 ## Unreleased
 
 - The daily K3s image refresh now covers the CI runner image: its recipe is `deploy/k3s/build-image.sh`, builds upgrade the base image's packages without a layer cache, and a check pod proves the CI tools run before and after promotion. The refresh also handles images with no application files, interpreters without pip, and a base image version set by `ARG`.
+- Tracked files write the repository root as `<repo>` in hand-off commands, while the command given to the user carries the real path (AGENTS.md and the AGENTS template).
 - Fix the restic backup pruning history after an incomplete snapshot: when restic cannot read every file, the snapshot is tagged `incomplete`, the run exits 1 and skips retention, `status` does not count it, and a later `forget` never keeps it in place of a complete one. A run limited to named datasets now applies retention to those only.
 - The K3s image refresh writes each result to the journal as it happens, not when the whole run ends.
 - The K3s image refresh also upgrades pip itself when a recipe leaves it behind, `--force` now rebuilds for updates a previous rebuild could not apply, and the timer template's install steps keep the manifest outside the repository and name the limits and timeout the job needs.
