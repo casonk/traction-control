@@ -101,6 +101,8 @@ import glob, json, subprocess, sys
 pythons = [sys.executable] + sorted(glob.glob("/opt/*/bin/python") + glob.glob("/opt/*/*/bin/python"))
 found = {}
 for python in pythons:
+    if subprocess.run([python, "-c", "import pip"], capture_output=True).returncode != 0:
+        continue  # no pip in this interpreter, so there is nothing it could report
     done = subprocess.run([python, "-m", "pip", "list", "--outdated", "--format=json",
                            "--disable-pip-version-check", "--no-cache-dir"], capture_output=True, text=True)
     if done.returncode != 0:
@@ -270,9 +272,11 @@ def parse_build_script(path: Path) -> Image | None:
         return None
     repo = path.parents[2]
     containerfile = None
-    copied = re.search(r'cp "\$HERE/([\w.-]+)" "\$WORK/Containerfile"', code)
+    # $HERE is the script's folder, $REPO the repository: a recipe may keep its Containerfile with its other users.
+    copied = re.search(r'cp "\$(HERE|REPO)/([\w./-]+)" "\$WORK/Containerfile"', code)
     if copied and re.search(r"^\s*podman build ", code, flags=re.M):
-        containerfile = repo / "deploy" / "k3s" / copied.group(1)
+        folder = repo / "deploy" / "k3s" if copied.group(1) == "HERE" else repo
+        containerfile = folder / copied.group(2)
     siblings = tuple(
         (variable, folder)
         for variable, folder in re.findall(r"\$\{([A-Z_]+_DIR):-\$\w+/\.\./([\w.-]+)\}", code)
@@ -297,18 +301,30 @@ def discover(root: Path) -> list[Image]:
 def base_reference(containerfile: Path) -> str:
     """The registry image the final stage starts from."""
     stages: dict[str, str] = {}
+    defaults: dict[str, str] = {}  # ARG defaults declared before the first FROM, the ones a FROM can use
     last = ""
     for line in containerfile.read_text(encoding="utf-8").splitlines():
+        argument = re.match(r"\s*ARG\s+([A-Za-z_]\w*)=([^\s\"'$]+)\s*$", line, flags=re.I)
+        if argument and not last:
+            defaults[argument.group(1)] = argument.group(2)
         match = re.match(r"\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", line, flags=re.I)
         if not match:
             continue
         reference, alias = match.group(1), match.group(2)
+        reference = re.sub(
+            r"\$\{(\w+)\}|\$(\w+)", lambda m: defaults.get(m.group(1) or m.group(2), m.group(0)), reference
+        )
         last = stages.get(reference, reference)
         if alias:
             stages[alias] = last
     if not last or "$" in last or last == "scratch":
         raise RefreshError(f"{containerfile}: cannot tell which base image the final stage uses")
     return last
+
+
+def copies_application(containerfile: Path) -> bool:
+    """Whether the recipe puts any file of its own into the image. A tool image only installs packages."""
+    return bool(re.search(r"^\s*(COPY|ADD)\s", containerfile.read_text(encoding="utf-8"), flags=re.I | re.M))
 
 
 def application_roots(containerfile: Path) -> list[str]:
@@ -441,7 +457,14 @@ class Refresher:
         running = self.inspect(image.ref)
         created = parse_time(running["Created"])
         blobs = set(files.values())
-        revision, head = self.deployed_revision(image.repo, blobs, created)
+        assert image.containerfile is not None
+        if blobs or copies_application(image.containerfile):
+            revision, head = self.deployed_revision(image.repo, blobs, created)
+        else:  # no application code to match: today's recipe is all there is
+            revision = head = self.must(
+                ["git", "-C", str(image.repo), "rev-parse", self.default_branch(image.repo)],
+                f"reading the head of {image.repo.name}",
+            ).strip()
         clone = self.clone(image.repo, revision, work / image.repo.name)
         # The application as deployed, built by today's recipe.
         self.must(["git", "-C", str(clone), "checkout", "-q", head, "--", "deploy/k3s"], "taking the current recipe")
@@ -525,7 +548,7 @@ class Refresher:
             f"probing {ref}", timeout=900,
         )
         found = json.loads(out)
-        if not found["files"]:
+        if not found["files"] and copies_application(image.containerfile):
             raise RefreshError(f"found no application files in {ref}, so a rebuild could not be checked")
         return found
 

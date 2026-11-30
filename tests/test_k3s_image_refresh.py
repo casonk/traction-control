@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,8 @@ class World:
                 return done("origin/main\n")
             if "log" in command:
                 return done("".join(f"{sha} {stamp}\n" for sha, (stamp, _) in self.history.items()))
+            if "rev-parse" in command:
+                return done(next(iter(self.history)) + "\n")
             if "ls-tree" in command:
                 return done(self.history[command[-1]][1] + "\n")
             if "clone" in command and "--shared" in command:
@@ -218,6 +221,7 @@ class Roots(RefreshCase):
         self.assertEqual(refresh.application_roots(path), ["/app", "/opt/tool/src"])
 
     def test_an_image_with_no_application_files_cannot_be_checked(self) -> None:
+        (self.k3s / "Containerfile").write_text("FROM docker.io/library/python:3.12-slim\nCOPY a.py /app/\n")
         self.world.probes["running"]["files"] = {}
         outcome = self.go()
         self.assertEqual(outcome.status, "failed")
@@ -379,6 +383,72 @@ class Promotion(RefreshCase):
         self.assertEqual(self.go().status, "failed")
 
 
+class ToolImages(RefreshCase):
+    """An image that only installs packages, such as a CI runner: there is no application code to compare."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.k3s / "build-image.sh").write_text("".join(
+            line for line in BUILD_SCRIPT.splitlines(keepends=True) if not line.startswith("SHOCK=")
+        ))
+
+    def test_it_is_rebuilt_from_the_current_recipe(self) -> None:
+        for probe in self.world.probes.values():
+            probe["files"] = {}
+        outcome = self.go()
+        self.assertEqual(outcome.status, "refreshed", outcome.detail)
+        self.assertEqual(self.live_pushes(), ["candidate"])
+        self.assertEqual(self.refresher.load_state()["app"]["built"]["revision"], "head999")
+
+
+class RunnerImage(unittest.TestCase):
+    """This repository's own recipe, as the refresh discovers it."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_the_refresh_can_manage_it(self) -> None:
+        image = refresh.parse_build_script(self.ROOT / "deploy" / "k3s" / "build-image.sh")
+        self.assertEqual(image.name, "arc-runner")
+        self.assertTrue(image.containerfile.is_file())
+        self.assertFalse(refresh.copies_application(image.containerfile))
+        self.assertEqual(refresh.base_reference(image.containerfile), f"ghcr.io/actions/actions-runner:{image.tag}")
+        for script in ("build-image.sh", "verify.sh", "verify-image.sh"):
+            self.assertTrue(os.access(self.ROOT / "deploy" / "k3s" / script, os.X_OK), script)
+
+    def test_every_file_that_names_the_version_agrees(self) -> None:
+        tag = refresh.parse_build_script(self.ROOT / "deploy" / "k3s" / "build-image.sh").tag
+        for relative in ("deploy/k3s/verify-image.sh", "config/github-runners/k3s/scale-set-values.yaml.template"):
+            self.assertIn(f"localhost:5000/arc-runner:{tag}", (self.ROOT / relative).read_text(), relative)
+
+
+class VerifyImage(unittest.TestCase):
+    """verify-image.sh against a stand-in kubectl."""
+
+    SCRIPT = Path(__file__).resolve().parent.parent / "deploy" / "k3s" / "verify-image.sh"
+
+    def run_check(self, phase: str, log: str) -> tuple[subprocess.CompletedProcess, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            stub, seen = Path(tmp) / "kubectl", Path(tmp) / "manifest"
+            stub.write_text(
+                f'#!/bin/sh\ncase "$*" in *apply*) cat >"{seen}";; *"get pod"*) printf %s "{phase}";; '
+                f'*logs*) printf "%s\\n" "{log}";; esac\n'
+            )
+            stub.chmod(0o755)
+            finished = subprocess.run(
+                ["bash", str(self.SCRIPT), "localhost:5000/arc-runner:candidate"], capture_output=True, text=True,
+                env={**os.environ, "KUBECTL": str(stub), "POLL_SECONDS": "0"}, check=False, timeout=60,
+            )
+            return finished, seen.read_text()
+
+    def test_it_always_pulls_and_passes_only_on_a_complete_run(self) -> None:
+        finished, manifest = self.run_check("Succeeded", "image-check-passed")
+        self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+        self.assertIn("imagePullPolicy: Always", manifest)
+        self.assertIn("image: localhost:5000/arc-runner:candidate", manifest)
+        for phase, log in (("Failed", "age: not found"), ("Succeeded", "cut short"), ("Pending", "")):
+            self.assertEqual(self.run_check(phase, log)[0].returncode, 1, phase)
+
+
 class Alerts(RefreshCase):
     ENV = {"JOB_GUARD_NOTIFY_SIGNAL_TARGET": "+10000000000"}
 
@@ -415,6 +485,22 @@ class Alerts(RefreshCase):
 
 
 class Scripts(unittest.TestCase):
+    def test_pip_check_skips_an_interpreter_without_pip(self) -> None:
+        output = io.StringIO()
+        missing = subprocess.CompletedProcess([], 1, "", "No module named pip")
+        with mock.patch("subprocess.run", return_value=missing), mock.patch("sys.stdout", output):
+            exec(compile(refresh.PIP_OUTDATED, "pip", "exec"), {})
+        self.assertEqual(json.loads(output.getvalue()), {})
+
+    def test_a_base_image_may_take_its_version_from_an_argument(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            recipe = Path(tmp) / "Containerfile"
+            recipe.write_text("ARG V=1.2\nFROM ghcr.io/x/runner:${V}\n")
+            self.assertEqual(refresh.base_reference(recipe), "ghcr.io/x/runner:1.2")
+            recipe.write_text("ARG V\nFROM ghcr.io/x/runner:${V}\n")
+            with self.assertRaises(refresh.RefreshError):
+                refresh.base_reference(recipe)
+
     def test_results_reach_a_pipe_as_they_happen(self) -> None:
         stream = io.TextIOWrapper(io.BytesIO())
         with tempfile.TemporaryDirectory() as root, mock.patch("sys.stdout", stream), mock.patch.object(
