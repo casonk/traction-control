@@ -302,6 +302,14 @@ with a `README.md` pointing back here. The item names its id as
   - The Azure VM path is tested (all 19 repositories, same results as local, about 1.7x slower; see the runbook) and the VM was destroyed on 2026-11-16. Re-create it with `scripts/azure_runner_stack.sh apply` when the runners should leave this machine; size it above 2 vCPU if speed matters.
   - Re-run `scripts/verify_k3s_arc_runner.sh` after any Cilium or policy change.
 
+- [ ] [inbox:2026-11-30] **Decide a home for universal-gate** (P3) — Review the proposed 'universal-gate' project
+  documentation, which outlines a domain-agnostic intake state machine and event routing architecture using Apache
+  Kafka. The material defines responsibilities including authentication, validation, normalization, provenance
+  tracking, and immutable logging via a canonical event envelope. Determine whether to create a new repository for
+  this system or merge its concepts into an existing portfolio repository. Do not implement the architecture; only
+  decide its placement.
+  <!-- inbox:r-1d775f4f -->
+
 ## In Progress
 
 ## Done
