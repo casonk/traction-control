@@ -2570,3 +2570,12 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
 - Hooks export `GIT_DIR` (and often `GIT_INDEX_FILE`), which `git -C <dir>` does not override. A test that built a
   temporary repository, run by a pre-push hook, set `core.bare=true` on the real one and replaced its index. Remove
   those variables in the test setup and in any tool that clones or checks out elsewhere.
+
+### 2026-11-30 — A hand-off rule must reach the instruction files agents load
+
+- The absolute-path and one-script hand-off rules were added to the control plane and the new-repo
+  template only. A child-repository session loaded the workspace, category and repository files,
+  which asked only for the exact command, and one of them showed relative `sudo` examples, so the
+  agent handed over relative commands. When a rule changes how commands are written, also add it to
+  the workspace and category `AGENTS.md` (and their separate `CLAUDE.md` copies) and fix the
+  examples in repository files.
