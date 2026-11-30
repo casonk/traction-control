@@ -79,6 +79,66 @@ class Restic(unittest.TestCase):
         srb.cmd_backup(self.cfg, Args(no_forget=True))
         self.assertGreater(self.raw_bytes() - first, 250_000)
 
+    def lose_a_file(self):
+        """Make restic exit 3: a file is listed but gone by the time restic reads it."""
+        real = srb.stage_dataset
+
+        def listing(ds):
+            files, nsql = real(ds)
+            return [*files, str(self.base / "vanished")], nsql
+
+        return mock.patch.object(srb, "stage_dataset", listing)
+
+    def change(self, text: str):
+        (self.src / "docs" / "a.txt").write_text(text)
+
+    def test_an_incomplete_snapshot_fails_the_run_and_never_prunes(self):
+        self.assertEqual(srb.cmd_backup(self.cfg, Args()), 0)
+        complete = self.snaps()[0]["id"]
+        calls = []
+        real = srb.restic
+
+        def record(s, *args, **kw):
+            calls.append(args[0])
+            return real(s, *args, **kw)
+
+        self.change("beta")
+        with self.lose_a_file(), mock.patch.object(srb, "restic", record):
+            self.assertEqual(srb.cmd_backup(self.cfg, Args()), 1)
+        self.assertNotIn("forget", calls)
+        self.assertNotIn("prune", calls)
+        snaps = self.snaps()
+        self.assertIn(complete, [x["id"] for x in snaps])
+        self.assertEqual(sorted(sorted(x["tags"]) for x in snaps), [["demo"], ["demo", "incomplete"]])
+
+    def test_later_retention_never_trades_a_complete_snapshot_for_an_incomplete_one(self):
+        self.cfg["restic"].update(keep_daily=1, keep_weekly=0, keep_monthly=0, keep_yearly=0)
+        self.assertEqual(srb.cmd_backup(self.cfg, Args()), 0)
+        complete = self.snaps()[0]["id"]
+        self.change("beta")
+        with self.lose_a_file():
+            self.assertEqual(srb.cmd_backup(self.cfg, Args()), 1)
+        self.assertEqual(srb.cmd_forget(self.cfg, Args()), 0)  # keeps one a day: the newest of each group
+        self.assertIn(complete, [x["id"] for x in self.snaps()])
+
+    def test_status_does_not_count_an_incomplete_snapshot(self):
+        with self.lose_a_file():
+            self.assertEqual(srb.cmd_backup(self.cfg, Args()), 1)
+        self.assertEqual(srb.cmd_status(self.cfg, Args()), 1)
+        self.assertEqual(srb.cmd_backup(self.cfg, Args()), 0)
+        self.assertEqual(srb.cmd_status(self.cfg, Args()), 0)
+
+    def test_a_run_limited_to_one_dataset_leaves_the_others_history_alone(self):
+        self.cfg["restic"].update(keep_daily=1, keep_weekly=0, keep_monthly=0, keep_yearly=0)
+        other = self.base / "other"
+        other.mkdir()
+        self.cfg["dataset"].append({"name": "other", "paths": [str(other)]})
+        for text in ("one", "two"):
+            (other / "f").write_text(text)
+            self.assertEqual(srb.cmd_backup(self.cfg, Args(names=["other"], no_forget=True)), 0)
+        self.assertEqual(srb.cmd_backup(self.cfg, Args(names=["demo"])), 0)
+        self.assertEqual(sum("other" in x["tags"] for x in self.snaps()), 2)
+
     def test_drill_matches_files_and_integrity_checks_the_database(self):
         srb.cmd_backup(self.cfg, Args())
         self.assertEqual(srb.cmd_drill(self.cfg, Args(name="demo")), 0)

@@ -17,6 +17,9 @@ Configuration (the ``[restic]`` table of the dataset config)::
     keep_monthly = 12
     keep_yearly = 3
 
+A snapshot restic could not read every file for is tagged ``incomplete``: ``backup`` then fails and skips retention,
+and ``status`` does not count it.
+
 Subcommands: ``init``, ``backup [NAME...]``, ``forget``, ``check``, ``status``, ``drill NAME``, ``restore NAME --to DIR``.
 
 The repository must be on a spinning disk and outside every Git worktree. The password file is created owner-only by
@@ -36,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -45,6 +49,13 @@ from check_bulk_storage import disk_kind  # noqa: E402
 
 STAGE = Path(os.environ.get("TRACTION_CONTROL_STATE_DIR", "~/.local/share/traction-control")).expanduser() / "restic-stage"
 DEFAULT_KEEP = {"keep_daily": 7, "keep_weekly": 5, "keep_monthly": 12, "keep_yearly": 3}
+INCOMPLETE = "incomplete"  # added to a snapshot restic could not read every file for
+
+
+@dataclass(frozen=True)
+class Result:
+    message: str
+    complete: bool = True
 
 
 class ResticError(RuntimeError):
@@ -146,10 +157,10 @@ def cmd_init(cfg: dict, args) -> int:
     return 0
 
 
-def backup_one(s: dict, ds: dict) -> str:
+def backup_one(s: dict, ds: dict) -> Result:
     listing, nsql = stage_dataset(ds)
     if not listing:
-        return f"{ds['name']}: nothing to back up"
+        return Result(f"{ds['name']}: nothing to back up")
     with tempfile.NamedTemporaryFile("w", prefix="restic-list-", delete=False) as fh:
         fh.write("\n".join(listing) + "\n")
         list_path = fh.name
@@ -166,11 +177,16 @@ def backup_one(s: dict, ds: dict) -> str:
             continue
         if obj.get("message_type") == "summary":
             summary = obj
-    note = " (some files were unreadable; snapshot is incomplete)" if p.returncode == 3 else ""
-    if not summary or not summary.get("snapshot_id"):
-        return f"{ds['name']}: unchanged{note}"
-    return (f"{ds['name']}: snapshot {summary['snapshot_id'][:8]}, {len(listing)} files, {summary.get('data_added', 0) / 1e6:.1f} MB new "
-            f"({summary.get('data_added_packed', 0) / 1e6:.1f} MB stored), {nsql} SQLite{note}")
+    complete = p.returncode != 3
+    note = "" if complete else " (some files were unreadable; snapshot is incomplete)"
+    snapshot = summary.get("snapshot_id")
+    if not snapshot:
+        return Result(f"{ds['name']}: unchanged{note}", complete)
+    if not complete:
+        # Retention groups snapshots by their tags, so a tagged one never displaces a complete one, now or later.
+        restic(s, "tag", "--add", INCOMPLETE, snapshot)
+    return Result(f"{ds['name']}: snapshot {snapshot[:8]}, {len(listing)} files, {summary.get('data_added', 0) / 1e6:.1f} MB new "
+                  f"({summary.get('data_added_packed', 0) / 1e6:.1f} MB stored), {nsql} SQLite{note}", complete)
 
 
 def forget_args(s: dict) -> list[str]:
@@ -187,17 +203,25 @@ def cmd_backup(cfg: dict, args) -> int:
     datasets = [d for d in cfg.get("dataset", []) if not wanted or d["name"] in wanted]
     if wanted - {d["name"] for d in datasets}:
         raise ResticError(f"unknown dataset(s): {sorted(wanted - {d['name'] for d in datasets})}")
-    failed = 0
+    problems = 0
     for ds in datasets:
         try:
-            print(backup_one(s, ds))
+            result = backup_one(s, ds)
         except (ResticError, OSError, sqlite3.Error, sdb.BackupError) as exc:
-            failed += 1
+            problems += 1
             print(f"{ds['name']}: FAILED: {exc}", file=sys.stderr)
-    if not args.no_forget and not failed:
-        restic(s, *forget_args(s), "--prune", "--quiet")
-        print("retention applied")
-    return 1 if failed else 0
+        else:
+            print(result.message)
+            problems += not result.complete
+    if not args.no_forget:
+        if problems:
+            print(f"retention skipped: {problems} dataset(s) failed or are incomplete", file=sys.stderr)
+        else:
+            # A run limited to some datasets thins only those: the others were not just backed up completely.
+            only = [arg for name in sorted(wanted) for arg in ("--tag", name)]
+            restic(s, *forget_args(s), *only, "--prune", "--quiet")
+            print("retention applied")
+    return 1 if problems else 0
 
 
 def cmd_forget(cfg: dict, args) -> int:
@@ -226,9 +250,10 @@ def cmd_status(cfg: dict, args) -> int:
     snaps = snapshots(s)
     bad = 0
     for ds in cfg.get("dataset", []):
-        mine = sorted((x for x in snaps if ds["name"] in x.get("tags", [])), key=lambda x: x["time"])
+        tagged = [x for x in snaps if ds["name"] in x.get("tags", [])]
+        mine = sorted((x for x in tagged if INCOMPLETE not in x["tags"]), key=lambda x: x["time"])
         if not mine:
-            print(f"{ds['name']}: no backup")
+            print(f"{ds['name']}: no backup" + (f" ({len(tagged)} incomplete snapshot(s) only)" if tagged else ""))
             bad += 1
             continue
         stamp = mine[-1]["time"]

@@ -57,6 +57,11 @@ a directory the configuration bundle backs up, which is its recovery path. Unlik
 so the two engines do not share a single point of failure. SQLite files are staged through SQLite's backup API under a stable
 path and re-staged only when the source database (or its WAL) changed.
 
+If restic cannot read every listed file, it still saves a snapshot. That snapshot is tagged `incomplete`, the run exits 1
+and skips retention for everything. Retention groups snapshots by tags, so a later `forget` thins the incomplete ones
+separately and never keeps one in place of a complete one. `status` counts only complete snapshots. `restore` and `drill`
+still take the newest snapshot, incomplete or not. A run limited to named datasets applies retention to those only.
+
 ```bash
 python3 scripts/state_restic_backup.py init           # create the repository and password file once
 python3 scripts/state_restic_backup.py backup [NAME]  # snapshot, then apply retention
