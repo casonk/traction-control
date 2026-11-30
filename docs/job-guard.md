@@ -27,11 +27,33 @@ The guard attaches to systemd units, not to the jobs:
   plus random jitter. After `max_deferrals` the trigger is dropped and the
   unit's own timer fires again on schedule.
 
+## Waiting earns priority
+
+Each deferral is counted until the job starts, including those of a dropped
+trigger. Once a heavy job reaches `priority_after_deferrals` (default 2), it
+stops waiting for other heavy jobs and passes to
+[central-ecu](https://github.com/casonk/central-ecu)'s check, which admits it
+when it fits the resource budget and queues it until then. While it queues,
+newer heavy jobs defer to it.
+
+This applies only where a drop-in also runs `central_ecu check`; without that
+budget, heavy jobs stay one at a time. Priority never overrides the heat or
+load limits.
+
+At `hold_others_after_deferrals` (default 4), a waiting job also goes first:
+other heavy jobs that have not started defer to it, and it retries every
+`held_retry_minutes` (default 10). This holds with or without central-ecu.
+
+- Running jobs are never paused or stopped. Light and exempt jobs are never held.
+- Among several such jobs, the one deferred most (then longest) goes first.
+- A hold ends when the job starts or its trigger is dropped, and lapses five
+  minutes after a retry that never came.
+
 ## Job classes
 
 | Class | Waits when | Runs alongside other jobs |
 |---|---|---|
-| `heavy` (default) | CPU or GPU is hot, load is high, or an earlier heavy job is running | no, one at a time |
+| `heavy` (default) | CPU or GPU is hot, load is high, or an earlier heavy job is running | no, one at a time, until it earns priority |
 | `light` | CPU is at the critical temperature | yes |
 | `exempt` | never; gets a time limit only if configured | yes |
 
