@@ -759,6 +759,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--no-alerts", action="store_true")
     args = parser.parse_args(argv)
+    # Under systemd stdout is a pipe: without this, results reach the journal only when the whole run ends.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     refresher = Refresher(args.state_dir)
     images = discover(args.root)
     if args.only:

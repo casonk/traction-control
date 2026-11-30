@@ -5,6 +5,7 @@ All notable changes to `traction-control` are documented here.
 ## Unreleased
 
 - Fix the restic backup pruning history after an incomplete snapshot: when restic cannot read every file, the snapshot is tagged `incomplete`, the run exits 1 and skips retention, `status` does not count it, and a later `forget` never keeps it in place of a complete one. A run limited to named datasets now applies retention to those only.
+- The K3s image refresh writes each result to the journal as it happens, not when the whole run ends.
 - The K3s image refresh also upgrades pip itself when a recipe leaves it behind, `--force` now rebuilds for updates a previous rebuild could not apply, and the timer template's install steps keep the manifest outside the repository and name the limits and timeout the job needs.
 - Make the daily bug sweep record every confirmed finding in the affected repository's canonical `BACKLOG.md`, deduplicating existing work and keeping speculative review notes out. The wrapper now rejects custom prompts that omit the versioned backlog-capture contract.
 
