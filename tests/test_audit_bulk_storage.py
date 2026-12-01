@@ -61,6 +61,8 @@ def run_audit(
             "STATE_DATASETS_CONFIG": datasets_config or str(Path(t, "absent.toml")),
             "LOCAL_STATE_CONFIG": str(Path(t, "local-state.toml")) if configured else str(Path(t, "absent-local.toml")),
             "RESOURCE_LIMITS_DIR": str(limits),
+            "REPO_MAIL_CONFIG": str(Path(t, "absent-mail.toml")),
+            "BULK_STORAGE_CONFIG": str(Path(t, "absent-bulk.toml")),
         }
         if extra_env:
             env.update(extra_env)

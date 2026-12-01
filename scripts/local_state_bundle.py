@@ -53,6 +53,7 @@ MAX_BUNDLE_BYTES = 900 * 1024  # the store refuses a source over 1 MiB
 SKIP_DIR_NAMES = {
     ".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
     ".terraform", "archive-repos", "vendor", ".tox", "site-packages", "build", "dist",
+    ".inbox", ".outbox",  # repo mail: delivered material is not local configuration
 }
 # Names that mark a file as local-only configuration or credentials.
 LOCAL_PATTERNS = ("*.local.*", "*.local", ".env", ".env.*", "*.env.local", "REFS-LOCAL.md", "*.key", "*.pem")

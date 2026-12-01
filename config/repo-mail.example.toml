@@ -1,0 +1,33 @@
+# Repo mail settings. Copy to config/repo-mail.local.toml (ignored); every key is optional.
+# See docs/repo-mail.md. All paths here are synthetic.
+
+# portfolio_root = "/path/to/portfolio"          # default: two levels above this repository
+# archive_dir = "/mnt/example-hdd/mail-archive"  # expired deliveries; put it on a spinning disk
+state_file = "~/.local/state/portfolio-mail/state.json"
+control_plane = "traction-control"               # receives anything no repository owns
+
+# Both services must be on loopback: delivered content never leaves the host.
+ollama_url = "http://127.0.0.1:11434"
+model = "qwen3:14b"                              # routing
+inbox_model = "qwen3:14b"                        # drafting; a stronger local model consolidates better
+context_tokens = 32768
+clockwork_url = "http://127.0.0.1:5000"          # "" keeps review on the command line only
+
+settle_seconds = 300        # a delivery must be unchanged this long
+retention_days = 30         # finished deliveries are archived and removed after this
+review_max_age_days = 7     # an older unreviewed item is reported by status --check
+model_timeout = 900         # includes time held behind higher-priority GPU work
+max_deliveries = 10         # routed per run, and read per inbox batch
+max_delivery_mb = 1024
+max_excerpt_chars = 30000   # routing: sent to the model per delivery
+max_batch_chars = 48000     # inbox agent: shared by the deliveries of one batch
+max_file_chars = 6000
+max_files = 5000
+max_items = 5               # drafted items per batch
+max_attempts = 3            # unusable model answers before an item asks for manual triage
+
+# Drop folders outside the repositories. Delivered items move to <path>/sorted/<project>/.
+# [[sources]]
+# name = "dev-share"
+# path = "/srv/example/share/dev"
+# reserved = ["README.md"]   # top-level names that are not deliveries

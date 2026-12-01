@@ -27,7 +27,7 @@ for source in "${SOURCES[@]}"; do
   mkdir -p "$WORK/$(dirname "$source")"
   cp -r "$REPO/$source" "$WORK/$source"
 done
-find "$WORK" \( -name '__pycache__' -o -name '*.pyc' -o -name '*.egg-info' \) -prune -exec rm -rf {} +
+find "$WORK" \( -name '__pycache__' -o -name '*.pyc' -o -name '*.egg-info' -o -name '.inbox' -o -name '.outbox' \) -prune -exec rm -rf {} +
 cp "$HERE/Containerfile" "$WORK/Containerfile"
 podman build -t "$IMAGE" -f "$WORK/Containerfile" "$WORK"
 "$CREW_CHIEF/deploy/k3s/push-image.sh" "$IMAGE" @@APP@@:k3s

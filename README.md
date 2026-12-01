@@ -180,6 +180,12 @@ bash tests/test_create_private_github_repo.sh
    `docs/lesson-capture-framework.md` and report either the lesson file updated
    or why no durable lesson was added.
 
+## Repo Mail
+
+Every repository has a local inbox and outbox. A routing agent delivers material, each repository's inbox agent
+drafts backlog items for review, and finished deliveries are archived and expired. See
+[`docs/repo-mail.md`](docs/repo-mail.md).
+
 ## Portfolio Backlog Index
 
 Each repository's tracked `BACKLOG.md` is the canonical work-item source.

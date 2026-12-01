@@ -12,6 +12,26 @@
 
 ## Lessons
 
+### 2026-11-30 — A test of destructive code must not share any real folder, and expiry must act only on its own records
+
+A throwaway end-to-end run used scratch repositories and state but the real drop folder, then advanced the clock a
+month to test expiry: it archived and removed real files. The guard that checked only top-level entries missed the
+folder expiry reads. Point every path of such a run at scratch space. The code now removes a drop-folder entry only
+when its own ledger records it and the receiving repository can be checked.
+
+### 2026-11-30 — Text a model derives from a delivered file needs a person before it reaches a backlog
+
+Unattended agents execute unflagged To Code items, and most repositories are public. Anything drafted from a file
+someone dropped on a share stays in an ignored folder, listed as requiring a human, until it is approved; a
+deterministic privacy check then runs before it is written to a non-private repository's tracked file. Draft a whole
+batch at once: one item per file produced three times the items, and they overlapped.
+
+### 2026-11-30 — A web upload and an SMB copy do not create the same permissions
+
+File Browser creates folders 0750 by default, so another account in the share group can read a web-uploaded folder but
+cannot move or remove it, while Samba's 02770 copies work. Test a share automation with a real upload through each
+way in, and make cleanup check that a whole tree is removable before removing any of it.
+
 ### 2026-11-30 — A partial result must not compete with complete ones in retention
 
 `restic backup` exits 3 and still saves a snapshot when it cannot read a file. The wrapper added a note to its message and
