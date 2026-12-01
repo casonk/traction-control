@@ -314,6 +314,12 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Done
 
+- [x] [manual:2026-11-10] **Pre-commit hooks that failed on unmodified main in a worktree.** Done
+  2026-11-14 in #140: the site tests point `PORTFOLIO_THEMES_LOCAL` at a file that is not there, and the
+  private names were removed from the lesson. Re-checked 2026-12-01 on a detached worktree of `ac7b6d7`:
+  `scripts/check_portfolio_privacy.sh` passed, and `tests/test_repository_visibility_ci.sh` passed,
+  including the two site tests named in the item.
+
 - [x] [bug-sweep:2026-11-29] **High — never prune complete Restic history after an incomplete snapshot.** Done
   2026-11-30: `backup_one` returns completeness, an incomplete snapshot is tagged and fails the run, retention is
   skipped, and tests cover exit 3 against real restic.
