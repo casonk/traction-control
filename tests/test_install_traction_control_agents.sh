@@ -1450,6 +1450,8 @@ smoke_wrapper() {
     LOG_DIR="${log_dir}" \
     LOCAL_STATE_CONFIG="${TEST_ROOT}/no-local-state.toml" \
     STATE_DATASETS_CONFIG="${TEST_ROOT}/no-state-datasets.toml" \
+    REPO_MAIL_CONFIG="${TEST_ROOT}/no-repo-mail.toml" \
+    BULK_STORAGE_CONFIG="${TEST_ROOT}/no-bulk-storage.toml" \
     /bin/bash "$@"
   assert_status 0 "${label} executes safely under /bin/bash"
 }

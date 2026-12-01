@@ -29,6 +29,8 @@
 #     baseline, or an edited audit log (resource_limits.py check --no-journal).
 #     Peak warnings need the user journal, so the weekly
 #     resource-limits-observe timer runs that scan (docs/resource-limits.md).
+#   - repo mail: drafted items unreviewed too long, stuck deliveries, expired
+#     deliveries that cannot be removed, missing mailboxes (repo_mail.py status)
 #
 # Exit code 0 = everything clean; 1 = gaps found; 2 = setup error.
 # Logs are written to LOG_DIR (default: ~/.local/share/portfolio-audit/).
@@ -605,7 +607,8 @@ log ""
 log "=== bulk storage ==="
 BULK_COUNT=0
 set +e
-bulk_output="$(PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/check_bulk_storage.py" --root "${PORTFOLIO_ROOT}" 2>&1)"
+bulk_output="$(PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/check_bulk_storage.py" --root "${PORTFOLIO_ROOT}" \
+    --config "${BULK_STORAGE_CONFIG:-${SCRIPT_DIR}/../config/bulk-storage.local.toml}" 2>&1)"
 bulk_status=$?
 set -e
 case "${bulk_status}" in
@@ -725,6 +728,35 @@ else
     fi
 fi
 
+# ── repo mail ────────────────────────────────────────────────────────────────
+# Drafted backlog items wait for a person (docs/repo-mail.md). The audit fails when one has waited too long, a
+# delivery is stuck, an expired delivery cannot be removed, or a repository has lost its mailboxes.
+log ""
+log "=== repo mail ==="
+MAIL_COUNT=0
+MAIL_CONFIG="${REPO_MAIL_CONFIG:-${SCRIPT_DIR}/../config/repo-mail.local.toml}"
+if [[ ! -f "${MAIL_CONFIG}" ]]; then
+    log "repo mail SKIPPED: no config/repo-mail.local.toml"
+else
+    set +e
+    mail_output="$(PYTHONDONTWRITEBYTECODE=1 python3 "${SCRIPT_DIR}/repo_mail.py" --config "${MAIL_CONFIG}" status --check 2>&1)"
+    mail_status=$?
+    set -e
+    while IFS= read -r line; do
+        case "${line}" in
+            "attention: "*)
+                warn "repo mail: ${line#attention: }"
+                MAIL_COUNT=$(( MAIL_COUNT + 1 ))
+                ;;
+            *"waiting for review"*) log "repo mail: ${line}" ;;
+        esac
+    done <<< "${mail_output}"
+    if (( mail_status != 0 && MAIL_COUNT == 0 )); then
+        warn "repo mail check could not run: $(tail -1 <<< "${mail_output}")"
+        MAIL_COUNT=1
+    fi
+fi
+
 log ""
 log "=== done ==="
 log "repos scanned  : ${#REPO_DIRS[@]}"
@@ -738,6 +770,7 @@ log "README badges  : ${BADGE_COUNT}"
 log "bulk on flash  : ${BULK_COUNT}"
 log "resource limits: ${RESOURCE_LIMIT_COUNT}"
 log "state backups  : ${STATE_BACKUP_COUNT}"
+log "repo mail      : ${MAIL_COUNT}"
 log ""
 
 # keep a stable symlink to the most recent log
@@ -746,7 +779,7 @@ ln -sf "${LOG_FILE}" "${LATEST_LINK}"
 if (( DISCLOSURE_COUNT > 0 )); then
     log "ACTION REQUIRED: ${DISCLOSURE_COUNT} indexed file(s) in local checkouts of registry-public repositories name a private repository; check the branch before inferring hosted exposure"
 fi
-if (( GAP_COUNT > 0 || DISCLOSURE_COUNT > 0 || POLICY_COUNT > 0 || VAULT_COUNT > 0 || STALE_COUNT > 0 || STALE_PR_COUNT > 0 || BADGE_COUNT > 0 || BULK_COUNT > 0 || RESOURCE_LIMIT_COUNT > 0 || STATE_BACKUP_COUNT > 0 )); then
+if (( GAP_COUNT > 0 || DISCLOSURE_COUNT > 0 || POLICY_COUNT > 0 || VAULT_COUNT > 0 || STALE_COUNT > 0 || STALE_PR_COUNT > 0 || BADGE_COUNT > 0 || BULK_COUNT > 0 || RESOURCE_LIMIT_COUNT > 0 || STATE_BACKUP_COUNT > 0 || MAIL_COUNT > 0 )); then
     log "ACTION REQUIRED: open ${LATEST_LINK} and apply fixes"
     exit 1
 fi

@@ -109,3 +109,8 @@ config/local-state.local.toml
 # Resource limits: the registry and its audit log name real scheduled jobs.
 config/resource-limits/*.local.*
 config/clockwork/azure-runner-power.toml
+
+# Repo mail: machine-local drop folders and archive location, and this repository's own mailboxes.
+config/repo-mail.local.toml
+/.inbox/
+/.outbox/

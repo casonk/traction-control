@@ -1264,6 +1264,16 @@ def _private_disclosure_matcher(
     return matcher, maximum_match_bytes, redactor
 
 
+def names_private_repository(
+    pair: RegistryPair,
+    text: str,
+    common_words: frozenset[str] = frozenset(),
+) -> bool:
+    """Whether text bound for a non-private tracked file names a private repository."""
+    matcher = _private_disclosure_matcher(pair, common_words)[0]
+    return matcher is not None and matcher.search(text.encode("utf-8")) is not None
+
+
 def _private_path_disclosure_matcher(
     pair: RegistryPair,
 ) -> re.Pattern[bytes] | None:

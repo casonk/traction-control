@@ -1,0 +1,17 @@
+[[jobs]]
+name = "repo-mail"
+description = "Route portfolio deliveries, run each repository's inbox agent, and expire old mail"
+scope = "user"
+service_type = "oneshot"
+working_directory = "__REPO_ROOT__"
+exec_start = "/usr/bin/python3 __REPO_ROOT__/scripts/repo_mail.py run"
+standard_output = "journal"
+standard_error = "journal"
+start_condition = ["/usr/bin/python3 __REPO_ROOT__/scripts/job_guard.py check --unit %n"]
+time_limit = "1h"
+timer_description = "Check the portfolio inboxes, outboxes and drop folders"
+
+[jobs.timer]
+kind = "interval"
+on_startup_sec = "__ON_STARTUP_SEC__"
+on_unit_inactive_sec = "__INTERVAL__"
