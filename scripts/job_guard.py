@@ -27,7 +27,7 @@ Exempt jobs are never held.
 
 Waiting earns priority. Each deferral is counted until the job starts, even
 across a dropped trigger. A heavy job deferred ``priority_after_deferrals``
-times stops waiting for other heavy jobs, provided central-ecu's check follows
+times stops waiting for other heavy jobs, provided the resource arbiter's check follows
 this one to admit it against its resource budget. Deferred
 ``hold_others_after_deferrals`` times, it also makes other heavy jobs that have
 not started wait for it, and retries sooner. Running jobs are never
@@ -478,7 +478,7 @@ def check(
             budgeted = followed_by_ecu(DEFAULT_UNIT_DIR, unit)
         if has_priority(state, config.limits, budgeted):
             passed = (
-                f"; deferred {priority(state)}x, so central-ecu decides whether it fits "
+                f"; deferred {priority(state)}x, so the resource arbiter decides whether it fits "
                 f"beside {', '.join(sorted(waiting_for))}"
             )
             waiting_for = []
