@@ -32,6 +32,10 @@ File Browser creates folders 0750 by default, so another account in the share gr
 cannot move or remove it, while Samba's 02770 copies work. Test a share automation with a real upload through each
 way in, and make cleanup check that a whole tree is removable before removing any of it.
 
+### 2026-11-30 — A pull-request attribution check has to match the commit hook
+
+The `commit-msg` hook never sees a pull-request title or description. The reusable check in `dot-github` (`scripts/check_ai_attribution.sh`, `attribution-check.yml`) refuses the same `ai_names` line and the same four patterns on the pull request's commits, title, and description. Keep those lines identical; the dot-github shell test diffs them when both checkouts are present. Commit text still drops lines that start with `#`. Pull-request text keeps them, because a leading `#` there is a heading. Callers pin `@main`, so merge the workflow repository before the caller files, or the caller run cannot find the workflow.
+
 ### 2026-11-30 — A partial result must not compete with complete ones in retention
 
 `restic backup` exits 3 and still saves a snapshot when it cannot read a file. The wrapper added a note to its message and
