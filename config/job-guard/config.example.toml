@@ -15,7 +15,7 @@ retry_jitter_minutes = 10
 # After this many deferrals the trigger is dropped until the next scheduled run.
 max_deferrals = 6
 # A heavy job deferred this many times stops waiting for other heavy jobs when
-# central-ecu's check follows (its budget then decides). Heat and load still apply.
+# the resource arbiter's check follows (its budget then decides). Heat and load still apply.
 priority_after_deferrals = 2
 # Deferred this many times, it also makes other heavy jobs that have not started
 # wait for it, and retries every held_retry_minutes.

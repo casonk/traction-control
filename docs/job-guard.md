@@ -32,7 +32,7 @@ The guard attaches to systemd units, not to the jobs:
 Each deferral is counted until the job starts, including those of a dropped
 trigger. Once a heavy job reaches `priority_after_deferrals` (default 2), it
 stops waiting for other heavy jobs and passes to
-[central-ecu](https://github.com/casonk/central-ecu)'s check, which admits it
+the resource arbiter's check, which admits it
 when it fits the resource budget and queues it until then. While it queues,
 newer heavy jobs defer to it.
 
@@ -42,7 +42,7 @@ load limits.
 
 At `hold_others_after_deferrals` (default 4), a waiting job also goes first:
 other heavy jobs that have not started defer to it, and it retries every
-`held_retry_minutes` (default 10). This holds with or without central-ecu.
+`held_retry_minutes` (default 10). This holds with or without a resource arbiter.
 
 - Running jobs are never paused or stopped. Light and exempt jobs are never held.
 - Among several such jobs, the one deferred most (then longest) goes first.

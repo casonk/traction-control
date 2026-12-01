@@ -234,7 +234,7 @@ class PriorityTests(CheckCase):
             "[Service]\nExecCondition=/usr/bin/python3 job_guard.py check --unit %n\n"
         )
         self.assertFalse(guard.followed_by_ecu(units, "job.service"))
-        (dropins / "60-central-ecu.conf").write_text(
+        (dropins / "60-resource-arbiter.conf").write_text(
             "[Service]\nExecCondition=/usr/bin/python3 -m central_ecu check --unit %n\n"
         )
         self.assertTrue(guard.followed_by_ecu(units, "job.service"))
