@@ -16,6 +16,8 @@ set -euo pipefail
 message_file="${1:?commit-msg hook needs the message file}"
 
 # Names that mark a line as AI attribution (matched case-insensitively).
+# Keep this line and the four -e patterns identical to
+# dot-github/scripts/check_ai_attribution.sh (the pull-request CI check).
 ai_names='claude|anthropic|chatgpt|openai|copilot|codex|gemini|cursor|aider|devin|windsurf|grok|antigravity'
 
 # Drop comment lines git adds to the editor template, then look for attribution.

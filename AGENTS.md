@@ -282,6 +282,7 @@ Reusable CI/CD workflows live in `casonk/.github` (locally `./util-repos/dot-git
 |---|---|---|
 | Python CI | `casonk/.github/.github/workflows/python-ci.yml@main` | `python-versions` (`auto`, `auto-edges` or a JSON list), `python-count`, `install-extra`, `run-pytest` |
 | Secret Scan | `casonk/.github/.github/workflows/secret-scan.yml@main` | `gitleaks-version` |
+| AI attribution | `casonk/.github/.github/workflows/attribution-check.yml@main` | `runs-on` |
 | Python Build | `casonk/.github/.github/workflows/python-build.yml@main` | none; pair with a caller-local PyPI upload job |
 | Shell CI | `casonk/.github/.github/workflows/shell-ci.yml@main` | `run-tests`, `test-script` |
 | Docs CI | `casonk/.github/.github/workflows/docs-ci.yml@main` | `ruby-version`, `build-command` |
