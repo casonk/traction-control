@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import repo_mail_archive as vaults  # noqa: E402
 import repo_mail_common as common  # noqa: E402
 import repo_mail_expiry as expiry  # noqa: E402
 import repo_mail_inbox as inbox  # noqa: E402
@@ -182,6 +183,10 @@ def status(settings: Settings, repos: dict[str, Repo], now: float) -> list[str]:
             attention.append(f"expired and archived, but cannot be removed: {path}")
     for path in expiry.untracked(settings, state):
         attention.append(f"not routed by repo mail, so never expired: {path}")
+    try:
+        attention += vaults.problems(vaults.open_vault(settings), state)
+    except (OSError, MailError) as exc:
+        attention.append(f"archiving is unavailable, so nothing expires: {exc}")
     log(f"{waiting} item(s) waiting for review")
     for line in attention:
         log(f"attention: {line}")
@@ -262,6 +267,35 @@ def review(settings: Settings, repos: dict[str, Repo], args: argparse.Namespace)
     return 0 if ok else 1
 
 
+def archives(settings: Settings, args: argparse.Namespace) -> int:
+    vault = vaults.open_vault(settings)
+    state = load_state(settings)
+    if args.action == "restore":
+        if len(args.names) != 1 or not args.to:
+            raise MailError("restore needs one archive name and --to FOLDER")
+        used = vaults.restore(vault, state, args.names[0], Path(args.to).expanduser())
+        log(f"restored {used} into {args.to}")
+        return 0
+    known = vaults.names(vault, state)
+    if unknown := sorted(set(args.names) - set(known)):
+        raise MailError(f"no such archive: {', '.join(unknown)}")
+    bad = 0
+    for name in args.names or known:
+        record = state.get("archives", {}).get(name, {})
+        if args.action == "list":
+            log(f"{name}  {record.get('owner', '?')}/{record.get('name', '?')}")
+            continue
+        for label, root in (("archive", vault.primary), ("backup", vault.backup)):
+            if problem := vaults.check(vault, state, name, root / name):
+                log(f"{name}: {label} copy: {problem}")
+                bad += 1
+    if args.action == "list":
+        log(f"{len(known)} archive(s)")
+    else:
+        log(f"{len(args.names or known)} archive(s) checked, {bad} bad copy(ies)")
+    return 1 if bad else 0
+
+
 def send(settings: Settings, repos: dict[str, Repo], args: argparse.Namespace) -> int:
     path = Path(args.path).expanduser()
     if path.is_symlink() or not path.exists():
@@ -317,6 +351,10 @@ def build_parser() -> argparse.ArgumentParser:
     reviewer.add_argument("ids", nargs="*")
     reviewer.add_argument("--repo")
     reviewer.add_argument("--to")
+    stored = commands.add_parser("archive", help="list, verify or restore expired mail")
+    stored.add_argument("action", choices=["list", "verify", "restore"])
+    stored.add_argument("names", nargs="*", help="archive names as listed")
+    stored.add_argument("--to", help="restore: a new or empty folder")
     return parser
 
 
@@ -329,6 +367,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             attention = status(settings, common.discover_repos(settings), time.time())
             return 1 if args.check and attention else 0
+        if args.command == "archive":
+            return archives(settings, args)
         if args.command == "init" and args.check:
             return 0 if init(common.discover_repos(settings), check=True) else 1
         if args.command == "review" and args.action in {"list", "show"}:

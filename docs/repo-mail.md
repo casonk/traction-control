@@ -101,7 +101,7 @@ a public repository means its wording will be published once committed**, so rea
 it for private detail first.
 
 The daily portfolio audit counts drafts older than `review_max_age_days`, blocked
-approvals, stuck deliveries, missing mailboxes and unremovable expired items:
+approvals, stuck deliveries, missing mailboxes, unremovable expired items and [archive](#archives) problems:
 
 ```bash
 python3 scripts/repo_mail.py status --check
@@ -109,10 +109,10 @@ python3 scripts/repo_mail.py status --check
 
 ## Expiry
 
-`retention_days` (default 30) after a delivery is finished with, and once nothing holds it, it is written to
-`<archive_dir>/<owner>/<year-month>/…tar.gz`, the archive is compared file by file
-with the original, and only then is the original removed. This covers processed
-inbox deliveries, sent outbox deliveries and drop-folder `sorted/` content.
+`retention_days` (default 30) after a delivery is finished with, and once nothing holds it, it is
+[archived](#archives): encrypted, compared file by file with the original, and copied to a second
+filesystem. Only then is the original removed. This covers processed inbox deliveries, sent outbox
+deliveries and drop-folder `sorted/` content.
 
 - In a drop folder only entries the router has a record of are removed. Anything else under `sorted/` is
   left alone and reported by `status`.
@@ -123,11 +123,32 @@ inbox deliveries, sent outbox deliveries and drop-folder `sorted/` content.
   `status` reports it until you run `review release <id>`. Ticking only the To Code entry releases nothing.
 - A delivery is also held while its receiving repository cannot be seen.
 - A delivery that cannot be removed in full is archived, left alone and reported.
-- Archives are never deleted. Put `archive_dir` on a spinning disk
-  ([bulk storage](bulk-storage.md)). They are not encrypted and not yet part of
-  any backup.
 
-Restore with `tar -xzf <archive> -C <empty folder>`.
+## Archives
+
+Each expired delivery becomes `<owner>/<year-month>/<key>-<digest>.tar.gz.age`: a compressed tar
+stream encrypted with [age](https://github.com/FiloSottile/age) to public recipients, written
+identically under `archive_dir` and `archive_backup_dir`. File names carry no delivery names.
+
+- Use the same recipients as the [dataset backups](local-state-backup.md), including an offline
+  recovery recipient: if every matching identity is lost, no archive can be read.
+- Put both folders on spinning disks ([bulk storage](bulk-storage.md)). Both must already exist and
+  be on different filesystems, so an unmounted disk stops expiry instead of misplacing the copy.
+  While any archive setting is unusable, expired deliveries are kept and the audit reports why.
+- Each run copies any archive that lacks its backup copy, after checking it.
+- Archives are never deleted.
+- Both copies are on this host. They survive the loss of one disk, not of the machine or the site.
+
+```bash
+python3 scripts/repo_mail.py archive list                      # names, owners, original names
+python3 scripts/repo_mail.py archive verify                    # decrypt and check both copies
+python3 scripts/repo_mail.py archive restore <name> --to <new folder>
+```
+
+`restore` uses whichever copy is sound. Original names come from the local state file; without it,
+restore by name and look inside. Without this tool:
+`age -d -i <identity> <archive> | tar -xzf - -C <empty folder>`. Run `archive verify` and a trial
+restore after changing keys or disks, and at least once a quarter.
 
 ## Safety boundary
 
@@ -141,7 +162,8 @@ Restore with `tar -xzf <archive> -C <empty folder>`.
 ## Install
 
 ```bash
-cp config/repo-mail.example.toml config/repo-mail.local.toml   # drop folders, archive disk, models
+cp config/repo-mail.example.toml config/repo-mail.local.toml   # drop folders, archives, models
+mkdir -p -m 700 <archive_dir> <archive_backup_dir>             # on two different disks
 python3 scripts/repo_mail.py init
 python3 scripts/repo_mail.py route --dry-run --settle 0         # preview
 bash scripts/install_repo_mail_systemd.sh                       # user timer, no sudo

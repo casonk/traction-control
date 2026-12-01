@@ -92,6 +92,10 @@ class Settings:
     control_plane: str = "traction-control"
     state_file: Path = Path.home() / ".local/state/portfolio-mail/state.json"
     archive_dir: Path = Path.home() / ".local/share/portfolio-mail/archive"
+    archive_backup_dir: str = ""  # on another filesystem; nothing expires without it
+    archive_recipients_from: str = ""  # TOML with [scopes.global] recipients
+    archive_recipients: tuple[str, ...] = ()  # or age public keys listed here
+    archive_identity: str = ""  # age identity file, used to verify and restore
     visibility_dir: Path = REPO_ROOT / "config" / "repository-visibility"
     ollama_url: str = "http://127.0.0.1:11434"
     model: str = "qwen3:14b"  # routing
@@ -141,6 +145,10 @@ def load_settings(path: Path | None) -> Settings:
         default = getattr(defaults, name)
         if name == "sources":
             converted[name] = tuple(_source(entry) for entry in value)
+        elif name == "archive_recipients":
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise ValueError("setting archive_recipients must be a list of age public keys")
+            converted[name] = tuple(value)
         elif isinstance(default, Path):
             converted[name] = Path(str(value)).expanduser()
         elif type(value) is not type(default):

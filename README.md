@@ -183,7 +183,7 @@ bash tests/test_create_private_github_repo.sh
 ## Repo Mail
 
 Every repository has a local inbox and outbox. A routing agent delivers material, each repository's inbox agent
-drafts backlog items for review, and finished deliveries are archived and expired. See
+drafts backlog items for review, and finished deliveries are expired into encrypted archives kept on two disks. See
 [`docs/repo-mail.md`](docs/repo-mail.md).
 
 ## Portfolio Backlog Index

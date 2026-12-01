@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -23,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import repo_mail as cli  # noqa: E402
+import repo_mail_archive as vaults  # noqa: E402
 import repo_mail_common as common  # noqa: E402
 import repo_mail_expiry as expiry  # noqa: E402
 import repo_mail_inbox as inbox  # noqa: E402
@@ -619,13 +621,38 @@ class ReviewTests(MailCase):
         with contextlib.redirect_stdout(io.StringIO()):
             fresh = cli.status(self.settings, self.repos, time.time())
             old = cli.status(self.settings, self.repos, time.time() + 8 * DAY)
-        self.assertEqual(fresh, [])
+        self.assertEqual(len(fresh), 1)  # nothing but the unconfigured archive
+        self.assertIn("archiving is unavailable", fresh[0])
         self.assertIn("unreviewed", old[0])
 
 
+def new_identity(path: Path) -> str:
+    """Write a throwaway age identity; return its public key."""
+    done = subprocess.run(
+        ["age-keygen", "-o", str(path)], check=True, capture_output=True, text=True
+    )
+    return done.stderr.split()[-1]
+
+
+@unittest.skipUnless(shutil.which("age") and shutil.which("age-keygen"), "needs age")
 class ExpiryTests(MailCase):
     def setUp(self):
         super().setUp()
+        self.identity = self.tmp / "identity.age"
+        recipient = new_identity(self.identity)
+        self.backup = self.tmp / "backup"
+        self.backup.mkdir()
+        self.settings.archive_dir.mkdir()
+        self.settings = replace(
+            self.settings,
+            archive_backup_dir=str(self.backup),
+            archive_recipients=(recipient,),
+            archive_identity=str(self.identity),
+        )
+        # The test folders share one filesystem; the real check has its own test.
+        patcher = mock.patch.object(vaults, "_same_filesystem", return_value=False)
+        self.same_filesystem = patcher.start()
+        self.addCleanup(patcher.stop)
         (self.dev / "pack").mkdir()
         (self.dev / "pack/a.md").write_text("keep me")
         (self.dev / "pack/.hidden").write_text("hidden too")
@@ -725,8 +752,32 @@ class ExpiryTests(MailCase):
         self.assertTrue((self.dev / "sorted/widget/pack").is_dir())
         self.assertIn("held for unfinished work", "\n".join(messages))
 
-    def archives(self):
-        return sorted(self.settings.archive_dir.rglob("*.tar.gz"))
+    def archives(self, root=None):
+        return sorted((root or self.settings.archive_dir).rglob("*.tar.gz.age"))
+
+    def vault(self):
+        return vaults.open_vault(self.settings)
+
+    def command(self, *arguments):
+        parsed = cli.build_parser().parse_args(["archive", *arguments])
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = cli.archives(self.settings, parsed)
+        return code, output.getvalue()
+
+    def expire_all(self):
+        self.finish_work()
+        code, log = self.run_mail(now=self.later)
+        self.assertEqual(code, 0, log)
+        state = cli.load_state(self.settings)
+        return next(n for n, r in state["archives"].items() if r["name"] == "pack")
+
+    def assert_nothing_removed(self, reason):
+        code, log = self.run_mail(now=self.later)
+        self.assertEqual(code, 1, log)
+        self.assertIn(reason, log)
+        self.assertTrue((self.dev / "sorted/widget/pack/a.md").is_file())
+        self.assertEqual(len(list((self.repo().inbox / "processed").iterdir())), 1)
 
     def test_unreviewed_deliveries_are_held(self):
         _, log = self.run_mail(now=self.later)
@@ -742,20 +793,116 @@ class ExpiryTests(MailCase):
         self.assertFalse((self.dev / "sorted/widget").exists())
         self.assertEqual(list((self.repo().inbox / "processed").iterdir()), [])
         self.assertEqual(len(self.archives()), 2)
-        share = next(a for a in self.archives() if "dev-share" in str(a))
-        with tarfile.open(share) as archive:
-            names = archive.getnames()
-            self.assertEqual(archive.extractfile("pack/a.md").read(), b"keep me")
-        self.assertIn("pack/.hidden", names)
-        self.assertEqual(share.stat().st_mode & 0o077, 0)
+
+    def test_archives_are_encrypted_owner_only_and_copied_exactly(self):
+        name = self.expire_all()
+
+        copies = self.archives(self.backup)
+        self.assertEqual(len(copies), 2)
+        for first, second in zip(self.archives(), copies, strict=True):
+            data = first.read_bytes()
+            self.assertEqual(data, second.read_bytes())
+            self.assertTrue(data.startswith(b"age-encryption.org/"))
+            self.assertNotIn("pack", first.name)
+            self.assertEqual((first.stat().st_mode | second.stat().st_mode) & 0o077, 0)
+        self.assertEqual(self.attention(), [])
+        listing = self.command("list")[1]
+        self.assertIn(f"{name}  dev-share/pack", listing)
+        self.assertEqual(self.command("verify")[0], 0)
+
+    def test_an_archive_restores_every_file(self):
+        name = self.expire_all()
+        out = self.tmp / "restored"
+
+        self.assertEqual(self.command("restore", name, "--to", str(out))[0], 0)
+
+        self.assertEqual((out / "pack/a.md").read_bytes(), b"keep me")
+        self.assertEqual((out / "pack/z-second-name.md").read_bytes(), b"keep me")
+        self.assertEqual((out / "pack/.hidden").read_text(), "hidden too")
+        with self.assertRaisesRegex(common.MailError, "not an empty folder"):
+            self.command("restore", name, "--to", str(out))
+        with self.assertRaisesRegex(common.MailError, "no such archive"):
+            self.command("restore", "../identity.age", "--to", str(self.tmp / "other"))
+
+    def test_the_backup_copy_restores_when_the_first_is_lost_or_damaged(self):
+        name = self.expire_all()
+        first = self.settings.archive_dir / name
+        first.write_bytes(first.read_bytes()[:-20])
+
+        code, log = self.command("verify")
+        self.assertEqual(code, 1)
+        self.assertIn(f"{name}: archive copy: does not match", log)
+        self.assertNotIn("backup copy", log)
+        self.assertTrue(any("differ in size" in line for line in self.attention()))
+        first.unlink()
+        self.assertTrue(any("only in the backup" in line for line in self.attention()))
+
+        self.command("restore", name, "--to", str(self.tmp / "restored"))
+        self.assertEqual((self.tmp / "restored/pack/a.md").read_bytes(), b"keep me")
+        (self.backup / name).write_bytes(b"ruined")
+        with self.assertRaisesRegex(common.MailError, "neither copy"):
+            self.command("restore", name, "--to", str(self.tmp / "again"))
+
+    def test_a_missing_backup_copy_is_made_again(self):
+        name = self.expire_all()
+        (self.backup / name).unlink()
+        self.assertTrue(any("no backup copy" in line for line in self.attention()))
+
+        code, log = self.run_mail(now=self.later)
+
+        self.assertEqual(code, 0, log)
+        self.assertEqual(
+            (self.backup / name).read_bytes(), (self.settings.archive_dir / name).read_bytes()
+        )
+
+    def test_a_damaged_archive_is_not_copied_over_to_the_backup(self):
+        name = self.expire_all()
+        (self.backup / name).unlink()
+        (self.settings.archive_dir / name).write_bytes(b"ruined")
+
+        code, log = self.run_mail(now=self.later)
+
+        self.assertEqual(code, 1, log)
+        self.assertIn("no longer matches", log)
+        self.assertFalse((self.backup / name).exists())
 
     def test_nothing_is_removed_when_the_archive_does_not_verify(self):
         self.finish_work()
-        with mock.patch.object(expiry, "_archived_manifest", return_value={}):
+        with mock.patch.object(vaults, "contents", return_value={}):
+            self.assert_nothing_removed("nothing removed")
+        self.assertEqual(self.archives() + self.archives(self.backup), [])
+
+    def test_nothing_is_removed_without_a_backup_copy(self):
+        self.finish_work()
+        with mock.patch.object(vaults.shutil, "copyfile", side_effect=OSError("disk full")):
             code, log = self.run_mail(now=self.later)
         self.assertEqual(code, 1)
-        self.assertIn("nothing removed", log)
+        self.assertIn("disk full", log)
         self.assertTrue((self.dev / "sorted/widget/pack/a.md").is_file())
+        self.assertEqual(list(self.backup.rglob("*.partial")), [])
+
+    def test_nothing_is_removed_until_archiving_is_fully_set_up(self):
+        self.finish_work()
+        working = self.settings
+        other = self.tmp / "other-identity.age"
+        new_identity(other)
+        for change, reason in (
+            ({"archive_recipients": ()}, "no age recipients"),
+            ({"archive_identity": ""}, "archive_identity"),
+            ({"archive_identity": str(other)}, "cannot be decrypted"),
+            ({"archive_recipients": ("age1nonsense",)}, "could not encrypt"),
+            ({"archive_backup_dir": ""}, "archive_backup_dir is not set"),
+            ({"archive_backup_dir": str(self.tmp / "unmounted")}, "does not exist"),
+            ({"archive_dir": self.tmp / "unmounted"}, "does not exist"),
+        ):
+            with self.subTest(reason):
+                self.settings = replace(working, **change)
+                self.assert_nothing_removed(reason)
+        self.settings = working
+        self.same_filesystem.return_value = True
+        self.assert_nothing_removed("same filesystem")
+        self.assertTrue(any("nothing expires" in line for line in self.attention()))
+        self.assertFalse((self.tmp / "unmounted").exists())
 
     def test_an_unremovable_delivery_is_archived_kept_and_reported(self):
         self.finish_work()
@@ -819,6 +966,28 @@ class ExpiryTests(MailCase):
         self.finish_work()
         self.run_mail(now=time.time() + 29 * DAY)
         self.assertEqual(self.archives(), [])
+
+
+class ArchiveSettingsTests(MailCase):
+    def test_a_shared_filesystem_is_detected(self):
+        self.assertTrue(vaults._same_filesystem(self.tmp, self.root))
+
+    def test_recipients_come_from_a_file_below_the_portfolio_root(self):
+        (self.root / "keys.toml").write_text('[scopes.global]\nrecipients = ["age1example"]\n')
+        (self.tmp / "identity").write_text("synthetic")
+        self.settings.archive_dir.mkdir()
+        (self.tmp / "backup").mkdir()
+        settings = replace(
+            self.settings,
+            archive_backup_dir=str(self.tmp / "backup"),
+            archive_recipients_from="keys.toml",
+            archive_identity=str(self.tmp / "identity"),
+        )
+        with (
+            mock.patch.object(vaults.shutil, "which", return_value="/usr/bin/age"),
+            mock.patch.object(vaults, "_same_filesystem", return_value=False),
+        ):
+            self.assertEqual(vaults.open_vault(settings).recipients, ("age1example",))
 
 
 class SettingsAndServiceTests(MailCase):
@@ -916,13 +1085,14 @@ class SettingsAndServiceTests(MailCase):
             f'visibility_dir = "{self.visibility}"\nclockwork_url = ""\n'
             f'archive_dir = "{self.tmp}/archive"\n'
         )
+        needs_attention = ["status", "--check"]  # no archive keys or backup folder here
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertEqual(cli.main(["--config", str(config), "init", "--check"]), 1)
             for command in (
                 ["init"],
                 ["init", "--check"],
-                ["status", "--check"],
+                ["status"],
                 ["review", "list"],
                 ["route", "--dry-run", "--settle", "0"],
                 ["process", "--repo", "widget"],
@@ -930,6 +1100,7 @@ class SettingsAndServiceTests(MailCase):
                 ["run"],
             ):
                 self.assertEqual(cli.main(["--config", str(config), *command]), 0, command)
+            self.assertEqual(cli.main(["--config", str(config), *needs_attention]), 1)
         with contextlib.redirect_stderr(io.StringIO()):
             config.write_text("surprise = 1")
             self.assertEqual(cli.main(["--config", str(config), "status"]), 1)
