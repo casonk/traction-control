@@ -2,7 +2,13 @@
 # See docs/repo-mail.md. All paths here are synthetic.
 
 # portfolio_root = "/path/to/portfolio"          # default: two levels above this repository
-# archive_dir = "/mnt/example-hdd/mail-archive"  # expired deliveries; put it on a spinning disk
+# Expired deliveries are archived, encrypted with age, in two folders on different filesystems
+# (spinning disks). Both folders must exist. Nothing expires until all four settings work.
+# archive_dir = "/mnt/example-hdd/mail-archive"
+# archive_backup_dir = "/mnt/example-second-hdd/mail-archive"
+# archive_recipients_from = "example-store/config/sources.toml"  # [scopes.global] recipients
+# archive_recipients = ["age1..."]               # or list public keys here instead
+# archive_identity = "~/.config/example/identity.age"  # used only to verify and restore
 state_file = "~/.local/state/portfolio-mail/state.json"
 control_plane = "traction-control"               # receives anything no repository owns
 

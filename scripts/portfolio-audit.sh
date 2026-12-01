@@ -30,7 +30,8 @@
 #     Peak warnings need the user journal, so the weekly
 #     resource-limits-observe timer runs that scan (docs/resource-limits.md).
 #   - repo mail: drafted items unreviewed too long, stuck deliveries, expired
-#     deliveries that cannot be removed, missing mailboxes (repo_mail.py status)
+#     deliveries that cannot be removed, missing mailboxes, unusable archiving or
+#     missing and mismatched archive copies (repo_mail.py status)
 #
 # Exit code 0 = everything clean; 1 = gaps found; 2 = setup error.
 # Logs are written to LOG_DIR (default: ~/.local/share/portfolio-audit/).
@@ -730,7 +731,8 @@ fi
 
 # ── repo mail ────────────────────────────────────────────────────────────────
 # Drafted backlog items wait for a person (docs/repo-mail.md). The audit fails when one has waited too long, a
-# delivery is stuck, an expired delivery cannot be removed, or a repository has lost its mailboxes.
+# delivery is stuck, an expired delivery cannot be removed, a repository has lost its mailboxes, archiving is
+# unusable, or an archive has lost or mismatched a copy.
 log ""
 log "=== repo mail ==="
 MAIL_COUNT=0
