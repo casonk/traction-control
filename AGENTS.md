@@ -555,6 +555,13 @@ Add:
     - Each commit builds and passes its own tests. Code, tests, docs, changelog and registry or config schema that belong together travel together; do not land code that needs a later commit to stop failing.
     - A change that must update several files, services or records together (a registry plus the generator that reads it, a secret plus its allowlist) is applied all-or-nothing: stage it, verify it, then switch it in with one rename, one commit or one restart, and leave the old state intact if any step fails. When a multi-step rollout cannot be made atomic, order the steps so each intermediate state is safe, and say which state it is in.
     - Verify the change as a unit before pushing (rule 10) and report any step that was skipped rather than leaving it half done.
+21. **Benchmark every new or materially changed web mutation by default.** A mutation is any user action that changes
+    server-side or shared state. Measure from dispatch until the action's new canonical state is visible, including any
+    refresh or polling step; HTTP reply time alone is insufficient. Record at least warm p50 and p95 evidence in the
+    pull request or repository benchmark results, using Tachometer's safe synthetic mutation contract where practical.
+    Repeated benchmarks must use isolated synthetic state and a per-sample nonce, never owner data, irreversible actions,
+    or external side effects. If a representative benchmark is genuinely impossible, document the reason and the closest
+    safe proxy in the pull request. See [Web mutation latency](docs/web-mutation-latency.md).
 
 ## Sudo Boundary
 
