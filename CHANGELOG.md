@@ -4,6 +4,10 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Require every new or materially changed web mutation to carry end-to-end visible-state p50/p95 benchmark evidence by
+  default. The portfolio rule and new-repository template define a nonce-verified synthetic safety contract and point to
+  Tachometer's mutation benchmark instead of timing HTTP replies or repeatedly changing owner data.
+
 - Encrypt repo mail archives with age and keep a second, byte-identical copy on another filesystem. Both copies are verified before anything is removed, nothing expires while either folder or the keys are unusable, a missing backup copy is remade, and `repo_mail.py archive list|verify|restore` reads them back. The daily audit reports missing or mismatched copies.
 - Add repo mail (`scripts/repo_mail.py`, `docs/repo-mail.md`): a self-ignoring `.inbox/` and `.outbox/` in every repository, a routing agent that delivers drop-folder and outbox material, an inbox agent per repository that drafts consolidated backlog items for review in To Code (written to `BACKLOG.md` only once approved), and expiry that archives and verifies each finished delivery before removing it. Source files are held until the backlog item they led to is checked off. Runs on a user timer with host-local models; the daily audit reports overdue reviews and stuck or unremovable deliveries. Mailboxes are excluded from the local-configuration backup and from K3s image build contexts.
 - Pull-request AI attribution is checked in CI. `dot-github` ships `attribution-check.yml` and `scripts/check_ai_attribution.sh`, using the same names and four patterns as `scripts/git-hooks/commit-msg`. The caller template is `docs/templates/attribution-check.yml`. Merge the workflow repository before the caller repositories: callers pin `@main`.

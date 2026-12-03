@@ -35,6 +35,12 @@ pre-commit run --all-files
 templates scrubbed of real paths, usernames, hostnames, and account
 identifiers — real operator data belongs only in gitignored local config.]
 
+Every new or materially changed web mutation is latency-benchmarked by default. Measure from request dispatch until the
+new canonical state is visible, including refresh or polling, and report warm p50/p95 evidence. Use isolated synthetic
+state with a per-sample nonce; never repeatedly mutate owner data or trigger irreversible/external effects. Use the
+Tachometer mutation-latency contract where practical, or document why a safe representative benchmark is impossible.
+See the control plane's `docs/web-mutation-latency.md`.
+
 ## Sudo Boundary
 
 Agents cannot run `sudo` in this environment. Complete all non-elevated repo
