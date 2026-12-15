@@ -1,0 +1,8 @@
+[Unit]
+Description=Back off the ARC controller while GitHub runner listeners crash-loop
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 <repo>/scripts/arc_listener_backoff.py
+StandardOutput=journal
+StandardError=journal
