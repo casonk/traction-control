@@ -578,3 +578,14 @@ A run that sits queued because no runner exists (a repository pointed at a pool 
 `CI_RUNS_ON` target) keeps the VM up for the 6-hour staleness window; `scripts/runner_pool.py status` shows the pool
 each repository really uses. Runners are ephemeral: GitHub lists none while the pool is idle, which is normal and not
 an outage. Queued jobs wait for a free pod (2 at a time on this VM), so a burst of pull requests drains slowly.
+
+### Listener crash-loop backoff
+
+When the GitHub credential behind a scale set is expired or revoked, the ARC controller recreates
+every listener pod within seconds of its dying, which keeps k3s, cilium and containerd busy for as
+long as the credential stays bad. `scripts/arc_listener_backoff.py` (units:
+`config/github-runners/k3s/arc-listener-backoff.{service,timer}.example`, run every minute) watches
+for three or more listeners failing or being recreated on two checks in a row, and scales the
+controller to zero for 10 minutes, then 20, 40 and so on up to 6 hours while the listeners keep
+failing after it returns. The delay resets after 30 healthy minutes. After renewing the credential,
+run `python3 scripts/arc_listener_backoff.py --resume` to restart the controller at once.
