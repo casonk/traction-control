@@ -89,6 +89,10 @@ class Limits:
     priority_after_deferrals: int = 2
     hold_others_after_deferrals: int = 4
     held_retry_minutes: int = 10
+    retry_backoff: float = 2.0  # each deferral of a trigger waits this much longer
+    retry_max_minutes: int = 240
+    drop_cooldown_minutes: int = 20  # quiet period after a trigger is dropped
+    drop_cooldown_max_minutes: int = 480  # doubles with each consecutive drop
 
 
 @dataclass(frozen=True)
@@ -377,6 +381,10 @@ def holding_jobs(
     return ahead
 
 
+def _clock(t: float) -> str:
+    return time.strftime("%H:%M", time.localtime(t))
+
+
 def schedule_retry(unit: str, minutes: int) -> bool:
     tool = shutil.which("systemd-run") or "/usr/bin/systemd-run"
     name = f"job-guard-retry-{unit.removesuffix('.service')}-{int(time.time())}"
@@ -494,12 +502,33 @@ def check(
         write_state(state_dir, unit, None)
         return RUN, f"{unit}: starting ({reason}{passed})"
 
+    if float(state.get("cooldown_until", 0)) > now:
+        # A recent trigger was dropped for the same reason. Starting another
+        # retry chain would only pile up timers and notifications, so wait
+        # quietly; the job still starts above if the machine frees up.
+        return DEFER, (
+            f"{unit}: still cooling down after a dropped trigger ({reason}); "
+            f"next attempt after {_clock(float(state['cooldown_until']))}"
+        )
     count = int(state.get("deferrals", 0)) + 1
     if count > config.limits.max_deferrals:
         # Stop chasing this trigger; the unit's own timer will fire again on
         # schedule. Running anyway would defeat the point of the guard.
         # Its priority is kept, so the next scheduled run does not start over.
-        write_state(state_dir, unit, {"carried": priority(state)})
+        # Each consecutive drop doubles the quiet period that follows it.
+        cooldown = min(
+            int(state.get("cooldown_minutes", 0)) * 2 or config.limits.drop_cooldown_minutes,
+            config.limits.drop_cooldown_max_minutes,
+        )
+        write_state(
+            state_dir,
+            unit,
+            {
+                "carried": priority(state),
+                "cooldown_minutes": cooldown,
+                "cooldown_until": now + cooldown * 60,
+            },
+        )
         record_event(
             state_dir,
             {
@@ -525,12 +554,18 @@ def check(
         minutes = config.limits.retry_minutes + rng.randint(
             0, config.limits.retry_jitter_minutes
         )
+        # Back off multiplicatively; a held job keeps its short retry because
+        # other jobs are waiting on it.
+        minutes = min(
+            round(minutes * config.limits.retry_backoff ** (count - 1)),
+            max(minutes, config.limits.retry_max_minutes),
+        )
     scheduled = retry(unit, minutes)
     write_state(
         state_dir,
         unit,
         {
-            **({"carried": state["carried"]} if "carried" in state else {}),
+            **{k: state[k] for k in ("carried", "cooldown_minutes") if k in state},
             "deferrals": count,
             "first_deferred_at": state.get("first_deferred_at", now),
             **({"retry_at": now + minutes * 60} if scheduled else {}),

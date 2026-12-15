@@ -89,7 +89,14 @@ class TempDirCase(unittest.TestCase):
 
 class CheckCase(TempDirCase):
     def run_check(
-        self, readings, *, active=None, config=None, unit="job.service", budgeted=False
+        self,
+        readings,
+        *,
+        active=None,
+        config=None,
+        unit="job.service",
+        budgeted=False,
+        now=1000.0,
     ):
         retries: list[tuple[str, int]] = []
 
@@ -104,7 +111,7 @@ class CheckCase(TempDirCase):
             readings=readings,
             active=active if active is not None else {unit: 10},
             retry=retry,
-            now=1000.0,
+            now=now,
             rng=random.Random(0),
             budgeted=budgeted,
         )
@@ -144,10 +151,10 @@ class CheckTests(CheckCase):
         self.assertEqual(code, guard.DEFER)
         self.assertEqual(retries, [])
         self.assertIn("next scheduled run", message)
-        self.assertEqual(
-            guard.read_state(self.state, "job.service"),
-            {"carried": LIMITS.max_deferrals},
-        )
+        state = guard.read_state(self.state, "job.service")
+        self.assertEqual(state["carried"], LIMITS.max_deferrals)
+        self.assertEqual(state["cooldown_minutes"], LIMITS.drop_cooldown_minutes)
+        self.assertEqual(state["cooldown_until"], 1000.0 + 20 * 60)
         events = [
             json.loads(x)
             for x in (self.state / "events.jsonl").read_text().splitlines()
@@ -155,6 +162,39 @@ class CheckTests(CheckCase):
         self.assertEqual(
             [(e["kind"], e["unit"]) for e in events], [("dropped", "job.service")]
         )
+
+    def test_retries_wait_longer_each_time_up_to_the_cap(self) -> None:
+        hot = guard.Readings(0.1, 85.0, None)
+        waits = [self.run_check(hot)[2][-1][1] for _ in range(LIMITS.max_deferrals)]
+        first = waits[:3]  # later ones are held retries, which stay short
+        self.assertEqual(first, sorted(first))
+        self.assertGreater(first[1], first[0] * 1.5)
+        self.assertLessEqual(max(waits), LIMITS.retry_max_minutes)
+
+    def test_a_dropped_job_stays_quiet_until_its_cooldown_ends(self) -> None:
+        hot = guard.Readings(0.1, 85.0, None)
+        for _ in range(LIMITS.max_deferrals + 1):
+            self.run_check(hot)
+        events = (self.state / "events.jsonl").read_text().count("dropped")
+        code, message, retries = self.run_check(hot, now=1000.0 + 60)
+        self.assertEqual(code, guard.DEFER)
+        self.assertEqual(retries, [])
+        self.assertIn("cooling down", message)
+        self.assertEqual((self.state / "events.jsonl").read_text().count("dropped"), events)
+        # An idle machine still starts it, and that resets the backoff.
+        code, _, _ = self.run_check(COOL, now=1000.0 + 120)
+        self.assertEqual(code, guard.RUN)
+        self.assertEqual(guard.read_state(self.state, "job.service"), {})
+
+    def test_consecutive_drops_double_the_cooldown(self) -> None:
+        hot = guard.Readings(0.1, 85.0, None)
+        for _ in range(LIMITS.max_deferrals + 1):
+            self.run_check(hot)
+        later = 1000.0 + 3600
+        for _ in range(LIMITS.max_deferrals + 1):
+            self.run_check(hot, now=later)
+        state = guard.read_state(self.state, "job.service")
+        self.assertEqual(state["cooldown_minutes"], 2 * LIMITS.drop_cooldown_minutes)
 
     def test_heavy_job_defers_to_a_recorded_heavy_peer_but_not_a_light_one(
         self,
@@ -213,9 +253,9 @@ class PriorityTests(CheckCase):
         for _ in range(LIMITS.max_deferrals + 1):
             self.run_check(hot, active=self.busy, budgeted=True)
         state = guard.read_state(self.state, "job.service")
-        self.assertEqual(state, {"carried": LIMITS.max_deferrals})
+        self.assertEqual(state["carried"], LIMITS.max_deferrals)
 
-        self.run_check(hot, active=self.busy, budgeted=True)
+        self.run_check(hot, active=self.busy, budgeted=True, now=1000.0 + 3600 * 24)
         state = guard.read_state(self.state, "job.service")
         self.assertEqual(
             (state["deferrals"], state["carried"]), (1, LIMITS.max_deferrals)

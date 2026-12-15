@@ -49,6 +49,19 @@ other heavy jobs that have not started defer to it, and it retries every
 - A hold ends when the job starts or its trigger is dropped, and lapses five
   minutes after a retry that never came.
 
+## Backoff
+
+Retries back off multiplicatively: a trigger's n-th deferral waits
+`retry_minutes` (plus jitter) times `retry_backoff` (default 2) to the power
+n-1, capped at `retry_max_minutes` (default 240). A held job keeps its short
+`held_retry_minutes`.
+
+When a trigger is dropped, the job also goes quiet for `drop_cooldown_minutes`
+(default 20), doubling with each consecutive drop up to
+`drop_cooldown_max_minutes` (default 480). Triggers inside that window defer
+without a retry timer or a drop event, so a short timer cannot stack retry
+chains or flood the notifier. A job that starts clears the backoff.
+
 ## Job classes
 
 | Class | Waits when | Runs alongside other jobs |
