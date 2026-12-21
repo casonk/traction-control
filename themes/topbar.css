@@ -137,7 +137,7 @@
   .pf-topbar__brand { align-self: flex-start; min-height: 30px; padding: 2px 8px; }
   .pf-topbar__desktop { display: none; }
   .pf-topbar__mobile { display: inline; }
-  .pf-topbar__groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; width: 100%; }
+  .pf-topbar__groups { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 3px; width: 100%; }
   .pf-topbar__direct, .pf-topbar summary { justify-content: center; min-height: 36px; padding: 4px 2px; font-size: 12px; }
   .pf-topbar__themewrap { position: absolute; top: 4px; right: 10px; margin: 0; }
   .pf-topbar__theme, .pf-topbar__rotator { min-height: 30px; padding: 2px 8px; }
