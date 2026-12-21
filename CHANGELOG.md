@@ -7,6 +7,8 @@ All notable changes to `traction-control` are documented here.
 - Keep private-repository CI on GitHub-hosted runners by default and fail it over `hosted -> azure -> local` when runs are
   stuck or refused (`scripts/runner_failover.py`, five-minute user timer), restoring hosted after a cooldown. The Azure power timer
   now only counts repositories that point at Azure, so a hosted queue no longer starts the VM.
+- The shared portfolio top bar supports six compact mobile navigation items, allowing service owners to split an
+  overgrown Services dropdown into focused System, Operations, and Apps menus without wrapping the bar.
 - Require every new or materially changed web mutation to carry end-to-end visible-state p50/p95 benchmark evidence by
   default. The portfolio rule and new-repository template define a nonce-verified synthetic safety contract and point to
   Tachometer's mutation benchmark instead of timing HTTP replies or repeatedly changing owner data.

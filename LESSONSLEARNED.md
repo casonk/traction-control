@@ -12,6 +12,13 @@
 
 ## Lessons
 
+### 2026-12-20 — Split an overgrown shared navigation menu without letting renderers drift
+
+When one shared dropdown grows beyond quick scanning, split it by user intent rather than mirroring repository
+ownership: local controls, operational tools, and user-facing apps are stable categories even as services move. Derive
+the server-rendered bar and published navigation JSON from one grouping model, regenerate the injected chrome from its
+control-plane source, and test the increased item count at mobile width so granularity does not create wrapping.
+
 ### 2026-11-30 — A test of destructive code must not share any real folder, and expiry must act only on its own records
 
 A throwaway end-to-end run used scratch repositories and state but the real drop folder, then advanced the clock a

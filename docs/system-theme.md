@@ -123,8 +123,8 @@ SVG when it should follow the theme.
 
 ## The top bar for services
 
-Every service behind the shared Caddy can show the portfolio top bar (Home, Clockwork,
-Lists, Media, Services, and the theme rotator) with one line in its page template:
+Every service behind the shared Caddy can show the portfolio top bar (Home, Lists, Media,
+Search, System, Operations, Apps, and the theme rotator) with one line in its page template:
 
 ```html
 <script src="/_portfolio/chrome.js" defer></script>
@@ -142,11 +142,13 @@ bar still shows the rotator, from the last navigation cached in the browser.
 ```json
 {"home": {"label": "Home", "icon": "🏠", "url": "https://…/home"},
  "items": [
-   {"label": "Clockwork", "mobile": "Jobs", "icon": "⏰", "url": "https://…/"},
    {"label": "Lists", "icon": "✅", "menu": [
      {"label": "Groceries", "icon": "🛒", "url": "https://…/groceries"}]},
-   {"label": "Services", "mobile": "Sites", "icon": "🧰", "align": "right", "menu": [
-     {"section": "Tools"},
+   {"label": "Operations", "mobile": "Ops", "icon": "📊", "menu": [
+     {"section": "Monitoring"},
+     {"label": "Metrics", "icon": "📈", "url": "https://…/", "service": true}]},
+   {"label": "Apps", "icon": "🧩", "align": "right", "menu": [
+     {"section": "Infrastructure"},
      {"label": "Bench", "icon": "🏁", "url": "https://…/", "service": true}]}]}
 ```
 

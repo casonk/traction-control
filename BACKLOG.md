@@ -16,6 +16,19 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [bug-sweep:2026-12-09] **Medium: repo mail drops a re-send of the same file to a second repository.** The
+  router recognises a delivery by sender, file name and content only (`scripts/repo_mail_router.py`, `key` in
+  `route`), so after `send report.md --to A`, a later `send report.md --to B` from the same checkout is filed under
+  `.outbox/sent/` as "same content as an earlier delivery". B receives nothing and the run exits 0, although `send`
+  reported it as queued for B. The new route file also replaces the earlier one beside the sent copy. Reproduced
+  with synthetic repositories. For addressed outbox items, include the destination in the duplicate check, and add a
+  two-recipient test.
+- [ ] [bug-sweep:2026-12-09] **Low: `repo_mail.py send` queues names the router never picks up.** A dotfile or a
+  name with a partial-upload suffix (`.editorconfig`, `dump.tmp`) is copied to the outbox and reported as queued
+  (`send` in `scripts/repo_mail.py`), but `pending` in `scripts/repo_mail_router.py` skips it through
+  `ignored_name`. It is never delivered, and neither `run` nor `status` mentions it. Reproduced with synthetic
+  repositories. Refuse such names in `send` (the reserved name `sent` needs the same check), and add a test.
+
 - [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
   cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
   report success. Count those errors and treat the dataset as incomplete.
