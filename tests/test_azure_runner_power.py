@@ -22,13 +22,19 @@ def result(out="", rc=0, err=""):
 class Fake:
     """Answers az/gh calls; records the az verbs that change power."""
 
-    def __init__(self, power="running", counts=None, gh_fail=False, az_fail=False):
+    def __init__(self, power="running", counts=None, gh_fail=False, az_fail=False, pools=None):
         self.power, self.counts, self.gh_fail, self.az_fail, self.calls = power, counts or {}, gh_fail, az_fail, []
+        self.pools = pools or {}  # slug -> CI_RUNS_ON value; unlisted repositories point at their Azure set
 
     def __call__(self, cmd):
         if cmd[0] == "gh":
             if self.gh_fail:
                 return result(rc=1, err="rate limited")
+            if "/actions/variables/" in cmd[2]:
+                slug = "/".join(cmd[2].split("/")[1:3])
+                if slug in self.pools:
+                    return result(self.pools[slug]) if self.pools[slug] else result(rc=1, err="HTTP 404: Not Found")
+                return result(slug.split("/")[1] + "-azure")
             status = cmd[2].split("status=")[1].split("&")[0]
             return result(str(self.counts.get(status, 0)))
         if "get-instance-view" in cmd:
@@ -109,3 +115,20 @@ def test_no_enrolled_repositories_is_idle(tmp_path):
     mod.cmd_tick(args(tmp_path), fake, NOW)
     mod.cmd_tick(args(tmp_path), fake, NOW + timedelta(minutes=25))
     assert fake.calls == ["deallocate"]
+
+
+def test_repositories_on_hosted_do_not_start_the_vm(tmp_path):
+    fake = Fake(power="deallocated", counts={"queued": 1}, pools={"casonk/a": "", "casonk/b": ""})
+    assert mod.azure_pinned(["casonk/a", "casonk/b"], fake) == []
+    setup(tmp_path)
+    assert mod.cmd_tick(args(tmp_path), fake, NOW) == 0
+    assert fake.calls == []
+
+
+def test_only_the_repositories_pointing_at_azure_count(tmp_path):
+    fake = Fake(pools={"casonk/a": "", "casonk/b": "b-azure"})
+    assert mod.azure_pinned(["casonk/a", "casonk/b"], fake) == ["casonk/b"]
+
+
+def test_unreadable_variable_counts_as_demand():
+    assert mod.azure_pinned(["casonk/a"], Fake(gh_fail=True)) == ["casonk/a"]

@@ -1,0 +1,28 @@
+# Clockwork manifest: keep private-repository CI on GitHub-hosted runners and move a repository down
+# the chain hosted -> azure -> local when its CI is stuck, then back to hosted once it is quiet.
+#
+#   bash scripts/install_runner_failover.sh
+#
+# Needs a logged-in `gh` for your user. See scripts/runner_failover.py.
+
+[[jobs]]
+name = "runner-failover"
+description = "Move private repositories down hosted, azure, local when their CI is stuck, and back"
+scope = "user"
+service_type = "oneshot"
+working_directory = "__REPO_ROOT__"
+exec_start = "/usr/bin/python3 __REPO_ROOT__/scripts/runner_failover.py tick"
+standard_output = "journal"
+standard_error = "journal"
+timer_description = "Every 5 minutes: fail stuck CI over to the next runner pool, and restore hosted"
+
+[jobs.timer]
+kind = "calendar"
+on_calendar = "*-*-* *:00/5:00"
+persistent = false
+randomized_delay_sec = "30"
+
+[jobs.cron]
+expression = "*/5 * * * *"
+command = "/usr/bin/python3 __REPO_ROOT__/scripts/runner_failover.py tick"
+comments = ["Auto-generated from systemd timer: every 5 minutes"]

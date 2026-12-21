@@ -344,6 +344,37 @@ To stand the Azure pool up again, run these in order (each guarded step asks you
 
 Destroy the stack with `./scripts/azure_runner_stack.sh destroy` when the credits or the need run out.
 
+### Default and failover: hosted, then Azure, then local
+
+GitHub-hosted runners are the default for every private repository (no `CI_RUNS_ON` variable). GitHub does not move a
+job to another runner family when its runners are missing, so `scripts/runner_failover.py tick` does it, from a user
+timer every five minutes (`bash scripts/install_runner_failover.sh`):
+
+```text
+hosted  ->  azure  ->  local        (azure only for a repository with a recorded scale set)
+```
+
+- **Stuck** means a run queued for 10 minutes (`--stuck-minutes`), or a run refused at once in the last 30 minutes
+  (`startup_failure`, or a failure within 15 seconds), which is how an exhausted allowance or a payment problem
+  appears. An unreadable run list never moves anything.
+- A stuck repository moves one step down, its stuck runs are cancelled and re-run on the new pool, and the pool it was
+  stuck on is skipped by every repository for `--cooldown-minutes` (120) so each one does not have to wait through it.
+  If the re-run is stuck too, the next tick moves it again; with nothing healthy left it stays and says so.
+- After the cooldown, a moved repository goes back to hosted once it has nothing queued or running.
+- Only repositories on hosted, or ones failover moved itself, are managed: a pool you set by hand
+  (`runner_pool.py set local`) and custom runners are never touched. State is `failover.json` next to the enrolment
+  files (`~/.local/state/portfolio-runner-pool`).
+- The Azure power timer now counts only repositories that currently point at Azure, so a normal hosted queue never
+  starts the VM.
+
+```sh
+python3 scripts/runner_failover.py status
+python3 scripts/runner_failover.py tick --dry-run
+```
+
+Hosted private-repository minutes count against the monthly allowance (`actions_switch.py usage`); `install-check` runs
+its macOS and Windows legs on hosted runners when no `CI_RUNS_ON` is set.
+
 ### `install-check` on a self-hosted runner
 
 `install-check.yml` in `casonk/.github` reads the caller's `CI_RUNS_ON`. While it is set, a push or pull request
