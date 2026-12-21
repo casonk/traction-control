@@ -4,8 +4,10 @@
 The runner pilot is paid from a free-credit subscription, so the VM should only run while there is
 CI to run. ``tick`` (what the timer calls) does both halves:
 
-- **start**: any queued or waiting workflow run in an enrolled repository starts a deallocated VM;
-- **stop**: when no enrolled repository has a queued, waiting or in-progress run for ``--idle-minutes``
+- **start**: any queued or waiting workflow run in an enrolled repository that currently points at the Azure
+  pool starts a deallocated VM (hosted is the default pool, so those repositories do not count until
+  ``runner_failover.py`` moves them here);
+- **stop**: when no such repository has a queued, waiting or in-progress run for ``--idle-minutes``
   the VM is deallocated (compute billing stops; the disk and the static IP are kept, so k3s and the
   runner listeners come back on the next start).
 
@@ -26,6 +28,9 @@ import sys
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runner_pool  # noqa: E402
 
 STATE_HOME = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
 DEFAULT_STATE_DIR = STATE_HOME / "portfolio-runner-pool"
@@ -50,6 +55,24 @@ def enrolled(state_dir: Path) -> list[str]:
     except (OSError, ValueError):
         return []
     return sorted(str(item) for item in data.get("repositories", []))
+
+
+def azure_pinned(slugs: Sequence[str], runner: Runner = run) -> list[str]:
+    """Enrolled repositories whose CI currently targets the Azure pool.
+
+    Hosted is the default pool, so a run waiting on a hosted runner must not start the VM. A repository
+    whose variable cannot be read stays in the list: an unknown state is treated as demand, as before.
+    """
+    pinned = []
+    for slug in slugs:
+        try:
+            value = runner_pool.get_variable(slug, runner)
+        except runner_pool.PoolError:
+            pinned.append(slug)
+            continue
+        if runner_pool.pool_of(slug, value) == "azure":
+            pinned.append(slug)
+    return pinned
 
 
 def vm_state(group: str, vm: str, runner: Runner = run) -> str:
@@ -127,7 +150,7 @@ def decide(power: str, need: dict, state: dict, now: datetime, idle_minutes: int
 
 
 def cmd_status(args: argparse.Namespace, runner: Runner = run) -> int:
-    slugs = enrolled(args.state_dir)
+    slugs = azure_pinned(enrolled(args.state_dir), runner)
     print(f"vm {args.vm}: {vm_state(args.group, args.vm, runner)}")
     print(f"demand across {len(slugs)} enrolled repositories: {demand(slugs, runner)}")
     return 0
@@ -135,7 +158,7 @@ def cmd_status(args: argparse.Namespace, runner: Runner = run) -> int:
 
 def cmd_tick(args: argparse.Namespace, runner: Runner = run, now: datetime | None = None) -> int:
     now = now or datetime.now().astimezone()
-    slugs = enrolled(args.state_dir)
+    slugs = azure_pinned(enrolled(args.state_dir), runner)
     power = vm_state(args.group, args.vm, runner)
     need = demand(slugs, runner, now)
     state = load_state(args.state_dir)
