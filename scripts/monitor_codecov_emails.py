@@ -9,7 +9,9 @@ is short, this monitor
   temporary worktree of ``origin/main`` and a pull request, never in a live
   checkout and never merged), and
 * for a pull request that is still open, writes a candidate file and schedules
-  a delayed agentic repair that adds tests on the pull request branch.
+  a delayed agentic repair that adds tests on the pull request branch, and
+* for flagged pull requests that were merged first, queues a few at a time for
+  the same repair, which adds the tests in a new pull request.
 
 The mailbox is only read. The operator already receives these emails, so the
 monitor sends no notification of its own and never moves or marks a message.
@@ -25,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -49,6 +51,9 @@ DEFAULT_SINCE_DAYS = 3
 DEFAULT_LIMIT = 200
 DEFAULT_MAX_ATTEMPTS = 2
 DEFAULT_TRIGGER_DELAY_MINUTES = 15
+DEFAULT_MERGED_LIMIT = 2
+DEFAULT_MERGED_INTERVAL_HOURS = 6.0
+REPAIR_BRANCH = "test/codecov-pr{pr}"
 DEFAULT_TRIGGER_SERVICE = "codecov-repair-agentic.service"
 DEFAULT_TRIGGER_UNIT = "codecov-repair-agentic-email-trigger"
 BACKLOG_MARKER = "codecov-pr"
@@ -126,6 +131,8 @@ class MonitorConfig:
     trigger_unit: str
     dry_run: bool
     output_json: bool
+    merged_limit: int = DEFAULT_MERGED_LIMIT
+    merged_interval_hours: float = DEFAULT_MERGED_INTERVAL_HOURS
 
 
 # --------------------------------------------------------------------------- parsing
@@ -235,7 +242,7 @@ def backlog_line(comment: CodecovComment, today: str) -> str:
 
 def insert_pending_item(backlog_text: str, line: str, marker: str) -> str | None:
     """Return the backlog text with ``line`` under ``## Pending``; None if already present."""
-    if marker in backlog_text:
+    if re.search(rf"{re.escape(marker)}(?!\d)", backlog_text):
         return None
     lines = backlog_text.splitlines()
     for index, text in enumerate(lines):
@@ -314,7 +321,8 @@ def add_backlog_item(
             )
             if committed.returncode != 0:
                 return "failed", committed.stderr.strip() or "git commit failed"
-            pushed = runner(["git", "push", "-q", "-u", "origin", branch], worktree)
+            # The branch belongs to this monitor; an earlier failed attempt may have left it behind.
+            pushed = runner(["git", "push", "-q", "--force", "-u", "origin", branch], worktree)
             if pushed.returncode != 0:
                 return "failed", pushed.stderr.strip() or "git push failed"
             created = runner(
@@ -322,6 +330,13 @@ def add_backlog_item(
                     "gh",
                     "pr",
                     "create",
+                    # A fork checkout also has an upstream remote, so name the repository.
+                    "-R",
+                    comment.repo_slug,
+                    "--head",
+                    branch,
+                    "--base",
+                    "main",
                     "--title",
                     f"docs: record the Codecov patch-coverage gap on PR #{comment.pr}",
                     "--body",
@@ -401,6 +416,104 @@ def load_messages(config: MonitorConfig) -> list[dict[str, Any]]:
     return [m for m in messages if isinstance(m, dict)]
 
 
+def backlog_item_done(backlog_text: str, pr: int) -> bool:
+    marker = re.compile(rf"{BACKLOG_MARKER}:{pr}(?!\d)")
+    return any(
+        line.lstrip().lower().startswith("- [x]") and marker.search(line)
+        for line in backlog_text.splitlines()
+    )
+
+
+def merged_candidates(
+    config: MonitorConfig,
+    prs: dict[str, Any],
+    now: str,
+    runner: Runner = run_command,
+    repo_index: dict[str, str] | None = None,
+) -> list[dict[str, str]]:
+    """Pick flagged pull requests that merged before they could be repaired.
+
+    Updates ``prs`` in place: finished or abandoned ones are marked resolved and
+    each selected one counts an attempt.
+    """
+    rows: list[dict[str, str]] = []
+    for key, previous in sorted(prs.items(), key=lambda item: item[1].get("last_seen_at") or ""):
+        if len(rows) >= config.merged_limit:
+            break
+        record = dict(previous)
+        attempts = int(record.get("merged_attempts") or 0)
+        slug, rel, pr = record.get("repo_slug"), record.get("repo_rel"), record.get("pr")
+        if record.get("resolved_at") or attempts >= config.max_attempts:
+            continue
+        # The recorded path can be a checkout that has since gone; prefer where it is now.
+        rel = (repo_index or {}).get(slug, rel)
+        if not (slug and rel and pr) or not (config.portfolio_root / rel).is_dir():
+            continue
+        pull = pull_request_state(slug, pr, runner)
+        state = pull.get("state") if pull else None
+        if state == "CLOSED":
+            prs[key] = {**record, "resolved_at": now}
+        if state != "MERGED":
+            continue
+        branch = REPAIR_BRANCH.format(pr=pr)
+        listed = runner(
+            ["gh", "pr", "list", "-R", slug, "--head", branch, "--state", "all", "--json", "state"], None
+        )
+        try:
+            existing = {item.get("state") for item in json.loads(listed.stdout)}
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            continue  # unknown is not "none": try again next batch
+        if listed.returncode != 0 or "OPEN" in existing:
+            continue
+        repo_dir = config.portfolio_root / rel
+        runner(["git", "fetch", "-q", "origin", "main"], repo_dir)
+        shown = runner(["git", "show", "origin/main:BACKLOG.md"], repo_dir)
+        if "MERGED" in existing or (shown.returncode == 0 and backlog_item_done(shown.stdout, pr)):
+            prs[key] = {**record, "resolved_at": now}
+            continue
+        prs[key] = {**record, "merged_attempts": attempts + 1}
+        pct = record.get("patch_pct")
+        rows.append(
+            {
+                "status": "merged",
+                "repo_slug": slug,
+                "repo_rel": rel,
+                "pr": str(pr),
+                "branch": branch,
+                "patch_pct": "" if pct is None else f"{pct:g}",
+                "missing_lines": str(record.get("missing_lines", "")),
+                "files": "",
+                "comment_url": str(record.get("comment_url") or ""),
+                "detected_at": now,
+            }
+        )
+    return rows
+
+
+def repair_would_defer(runner: Runner = run_command) -> bool:
+    """True when the repair job would skip its run, which must not cost an attempt."""
+    result = runner(
+        [
+            "bash",
+            "-c",
+            'source "$1" && agentic_checkout_busy "$2"',
+            "busy-check",
+            str(SCRIPT_DIR / "lib" / "agentic_provider.sh"),
+            str(REPO_ROOT),
+        ],
+        None,
+    )
+    return result.returncode == 0
+
+
+def batch_due(config: MonitorConfig, last: str | None, now: datetime) -> bool:
+    if not config.trigger_repair or config.dry_run or config.merged_limit <= 0:
+        return False
+    if not last:
+        return True
+    return now - datetime.fromisoformat(last) >= timedelta(hours=config.merged_interval_hours)
+
+
 def process(
     config: MonitorConfig,
     comments: list[CodecovComment],
@@ -408,6 +521,7 @@ def process(
     *,
     today: str,
     runner: Runner = run_command,
+    repo_index: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Apply the policy to parsed comments. Returns (new_state, summary)."""
     prs = state.get("prs", {}) if isinstance(state.get("prs"), dict) else {}
@@ -430,7 +544,8 @@ def process(
                 prs[key] = record
             continue
         is_new_comment = record.get("comment_id") != comment.comment_id
-        if not is_new_comment:
+        backlog_failed = bool(record) and config.add_backlog and not record.get("backlog_pr")
+        if not is_new_comment and not (backlog_failed and comment.repo_rel and not config.dry_run):
             continue
         action: dict[str, Any] = {
             "pr": key,
@@ -464,6 +579,11 @@ def process(
                 if outcome in {"opened", "exists"}:
                     record["backlog_pr"] = detail
 
+        if not is_new_comment:  # only the backlog record needed another try
+            prs[key] = record
+            summary["actions"].append(action)
+            continue
+
         attempts = int(record.get("repair_attempts") or 0)
         pull = pull_request_state(comment.repo_slug, comment.pr, runner) if config.trigger_repair else None
         if config.trigger_repair and comment.repo_rel is not None and pull and pull.get("state") == "OPEN":
@@ -494,11 +614,23 @@ def process(
         prs[key] = record
         summary["actions"].append(action)
 
+    last_batch = state.get("last_merged_batch_at")
+    # Wait for a run with no open pull request, so merged ones never delay it.
+    if (
+        not candidate_rows
+        and batch_due(config, last_batch, datetime.fromisoformat(now))
+        and not repair_would_defer(runner)
+    ):
+        candidate_rows = merged_candidates(config, prs, now, runner, repo_index)
+        if candidate_rows:
+            last_batch = now
+            summary["merged"] = [f"{row['repo_slug']}#{row['pr']}" for row in candidate_rows]
+
     summary["candidates"] = len(candidate_rows)
     if candidate_rows and not config.dry_run:
         write_candidates(config.candidate_file, candidate_rows)
     summary["trigger"] = schedule_repair(config, len(candidate_rows), runner)
-    return {"checked_at": now, "prs": prs}, summary
+    return {"checked_at": now, "last_merged_batch_at": last_batch, "prs": prs}, summary
 
 
 def parse_args(argv: list[str] | None = None) -> MonitorConfig:
@@ -535,6 +667,18 @@ def parse_args(argv: list[str] | None = None) -> MonitorConfig:
         type=int,
         default=int(env("CODECOV_EMAIL_MAX_ATTEMPTS", DEFAULT_MAX_ATTEMPTS)),
         help="Repair attempts per pull request (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--merged-limit",
+        type=int,
+        default=int(env("CODECOV_EMAIL_MERGED_REPAIR_LIMIT", DEFAULT_MERGED_LIMIT)),
+        help="Merged pull requests to repair per batch; 0 turns this off (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--merged-interval-hours",
+        type=float,
+        default=float(env("CODECOV_EMAIL_MERGED_REPAIR_INTERVAL_HOURS", DEFAULT_MERGED_INTERVAL_HOURS)),
+        help="Least time between those batches (default: %(default)s).",
     )
     parser.add_argument("--messages-file", type=Path, help="Read messages from a JSON file (offline).")
     parser.add_argument(
@@ -583,6 +727,8 @@ def parse_args(argv: list[str] | None = None) -> MonitorConfig:
         trigger_unit=args.trigger_unit,
         dry_run=args.dry_run,
         output_json=args.output_json,
+        merged_limit=args.merged_limit,
+        merged_interval_hours=args.merged_interval_hours,
     )
 
 
@@ -596,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
         if (parsed := parse_codecov_comment(message, repo_index)) is not None
     ]
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    new_state, summary = process(config, comments, state, today=today)
+    new_state, summary = process(config, comments, state, today=today, repo_index=repo_index)
     if not config.dry_run:
         ci.save_state(config.state_file, new_state)
     if config.output_json:
@@ -608,6 +754,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"info: {action['pr']} patch={action.get('patch_pct')} missing={action['missing_lines']} "
                 f"backlog={action.get('backlog', 'n/a')} repair={action.get('repair', 'n/a')}"
             )
+        if summary.get("merged"):
+            print(f"info: merged pull requests queued for repair: {', '.join(summary['merged'])}")
         print(f"info: repair trigger: {summary['trigger']}")
     return 0
 
