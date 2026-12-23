@@ -96,8 +96,11 @@ with a `README.md` pointing back here. The item names its id as
     repository's current facts and merged. One repository was left out because an open pull request
     already edits its README.
   - **Not found:** a "2.0 Contributor Covenant badge" is not in any checked-out README; locate where it is displayed.
-  Next: turn the audit into a checked-in, read-only script with tests, wire it into `portfolio-audit.sh`, and add the
-  topics and Covenant checks to it.
+  Done 2026-12-23: the topics and Covenant checks are `scripts/check_community_standards.py`, run by
+  `portfolio-audit.sh` with the existing baseline checks; every checkout passed. The documentation licence policy is
+  already in `AGENTS.md` (License guidance: `CC-BY-4.0`).
+  **Requires human:** fix Actions billing if it still holds those pull requests, decide the four reserved licences,
+  and say where the "2.0 Contributor Covenant badge" was seen.
 - [ ] [manual:2026-11-11] **Resolve the `snowbridge` catalog path.** The `snowbridge` checkout has an
   `upstream` fork remote, and `verify_checkout` requires every remote of a checkout to be the same
   registered repository, so the checkout is unverifiable. Its catalog row therefore points at
