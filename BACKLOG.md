@@ -16,6 +16,13 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
+  reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
+  alert with time to spare.
+- [ ] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
+  local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
+  returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
+
 - [ ] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
