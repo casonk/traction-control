@@ -159,7 +159,7 @@ policy_fingerprint() {
 }
 
 DIRTY_REPOS=()
-declare -A FINGERPRINTS=()
+FINGERPRINTS=()
 if (( FORCE == 0 )); then
   # The promotions land here, so dirty files here still stop the run.
   if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain -- "${POLICY_FILES[@]}" 2>/dev/null || true)" ]]; then
@@ -172,7 +172,7 @@ if (( FORCE == 0 )); then
     status="$(git -C "${repo}" status --porcelain -- "${POLICY_FILES[@]}" 2>/dev/null || true)"
     if [[ -n "${status}" ]] || agentic_checkout_busy "${repo}" >/dev/null; then
       DIRTY_REPOS+=("${repo#"${PORTFOLIO_ROOT}"/}")
-      FINGERPRINTS["${repo}"]="$(policy_fingerprint "${repo}")"
+      FINGERPRINTS+=("$(policy_fingerprint "${repo}")")
     fi
   done
 fi
@@ -243,12 +243,15 @@ if (( AGENT_STATUS != 0 )); then
   exit "${AGENT_STATUS}"
 fi
 
-for repo in "${!FINGERPRINTS[@]}"; do
-  if [[ "$(policy_fingerprint "${repo}")" != "${FINGERPRINTS[${repo}]}" ]]; then
+index=0
+while (( index < ${#DIRTY_REPOS[@]} )); do
+  repo="${DIRTY_REPOS[$index]}"
+  if [[ "$(policy_fingerprint "${PORTFOLIO_ROOT}/${repo}")" != "${FINGERPRINTS[$index]}" ]]; then
     log ""
-    log "result          : FAILED (off-limits policy files changed: ${repo#"${PORTFOLIO_ROOT}"/})"
+    log "result          : FAILED (off-limits policy files changed: ${repo})"
     exit 1
   fi
+  index=$(( index + 1 ))
 done
 
 log ""
