@@ -16,6 +16,12 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
+  run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
+  output is landed rather than left uncommitted.
+- [ ] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
+  session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
+
 - [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
   `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
   Have it land its findings through a branch and pull request.
@@ -24,9 +30,6 @@ with a `README.md` pointing back here. The item names its id as
   persists, and tell a hosted-runner assignment failure apart from a test failure.
 - [ ] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
   also covers a skipped run, which hid six months of skipped template consolidation.
-- [ ] [manual:2026-12-23] **Find why the K3s image refresh could not verify a restored image** — verification failed
-  right after a rollback (connection timeouts through the loopback bridge) and passed unchanged later the same day.
-  It may be checking before the restored pod and bridge are ready.
 - [ ] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
   `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
 
@@ -328,6 +331,9 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Find why the K3s image refresh could not verify a restored image** — `verify.sh` ran
+  once, straight after the rollout, before the service answered. It is now retried.
 
 - [x] [bug-sweep:2026-12-09] **Medium: repo mail drops a re-send of the same file to a second repository.** Done 2026-12-23: the duplicate check and delivery id of addressed items include the destination.
 - [x] [bug-sweep:2026-12-09] **Low: `repo_mail.py send` queues names the router never picks up.** Done 2026-12-23: `send` refuses them.
