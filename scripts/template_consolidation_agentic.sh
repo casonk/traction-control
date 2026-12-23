@@ -3,8 +3,9 @@
 # pass across repo SECURITY.md and LESSONSLEARNED.md files.
 #
 # Prefers Codex when available, with Claude and Copilot as fallback providers.
-# Skips the run when tracked policy files are already dirty to avoid trampling
-# in-progress manual edits.
+# Repositories with uncommitted policy files, or in use, are left alone and the
+# rest are still reviewed. The run is skipped only when this repository's own
+# policy files are dirty.
 
 set -euo pipefail
 
@@ -34,7 +35,7 @@ Options:
   --portfolio-root PATH  Override the portfolio scan root.
   --log-dir DIR          Override the run-log directory.
   --prompt-file PATH     Override the maintenance prompt file.
-  --force                Ignore dirty tracked policy files and run anyway.
+  --force                Treat dirty or busy repositories like any other.
   --help                 Show this help text.
 EOF
 }
@@ -141,34 +142,48 @@ done < <(
 
 log "found ${#REPO_DIRS[@]} repositories"
 
+POLICY_FILES=(
+  SECURITY.md
+  LESSONSLEARNED.md
+  docs/templates/SECURITY.md
+  docs/templates/LESSONSLEARNED.md
+)
+
+# One line per policy file, so a change to an off-limits repository is noticed.
+policy_fingerprint() {
+  local repo="$1" file=""
+  for file in "${POLICY_FILES[@]}"; do
+    [[ -f "${repo}/${file}" ]] && sha256sum "${repo}/${file}"
+  done
+  return 0
+}
+
 DIRTY_REPOS=()
+declare -A FINGERPRINTS=()
 if (( FORCE == 0 )); then
-  repo_index=0
-  while (( repo_index < ${#REPO_DIRS[@]} )); do
-    repo="${REPO_DIRS[$repo_index]}"
-    repo_index=$(( repo_index + 1 ))
-    status="$(
-      git -C "${repo}" status --porcelain -- \
-        SECURITY.md \
-        LESSONSLEARNED.md \
-        docs/templates/SECURITY.md \
-        docs/templates/LESSONSLEARNED.md \
-        2>/dev/null || true
-    )"
+  # The promotions land here, so dirty files here still stop the run.
+  if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain -- "${POLICY_FILES[@]}" 2>/dev/null || true)" ]]; then
+    log "skip: this repository's policy/template files are already dirty"
+    ln -sf "${LOG_FILE}" "${LATEST_LOG_LINK}"
+    exit 0
+  fi
+  for repo in "${REPO_DIRS[@]}"; do
+    [[ "$(cd "${repo}" && pwd -P)" == "$(cd "${REPO_ROOT}" && pwd -P)" ]] && continue
+    status="$(git -C "${repo}" status --porcelain -- "${POLICY_FILES[@]}" 2>/dev/null || true)"
     if [[ -n "${status}" ]] || agentic_checkout_busy "${repo}" >/dev/null; then
-      DIRTY_REPOS+=("${repo#${PORTFOLIO_ROOT}/}")
+      DIRTY_REPOS+=("${repo#"${PORTFOLIO_ROOT}"/}")
+      FINGERPRINTS["${repo}"]="$(policy_fingerprint "${repo}")"
     fi
   done
 fi
 
 if (( ${#DIRTY_REPOS[@]} > 0 )); then
-  log "skip: tracked policy/template files are already dirty"
+  log "leaving ${#DIRTY_REPOS[@]} dirty or busy repositories untouched"
+  PROMPT_TEXT+=$'\n\nOff limits for this run (uncommitted or in use): do not edit any file in these repositories.\n'
   for repo in "${DIRTY_REPOS[@]}"; do
-    log "dirty repo      : ${repo}"
+    log "off limits      : ${repo}"
+    PROMPT_TEXT+="- ${repo}"$'\n'
   done
-  log "tip             : rerun with --force only if you intentionally want the agent to work across those edits"
-  ln -sf "${LOG_FILE}" "${LATEST_LOG_LINK}"
-  exit 0
 fi
 
 run_codex() {
@@ -227,6 +242,14 @@ if (( AGENT_STATUS != 0 )); then
   log "result          : FAILED (provider exit ${AGENT_STATUS})"
   exit "${AGENT_STATUS}"
 fi
+
+for repo in "${!FINGERPRINTS[@]}"; do
+  if [[ "$(policy_fingerprint "${repo}")" != "${FINGERPRINTS[${repo}]}" ]]; then
+    log ""
+    log "result          : FAILED (off-limits policy files changed: ${repo#"${PORTFOLIO_ROOT}"/})"
+    exit 1
+  fi
+done
 
 log ""
 log "result          : OK"
