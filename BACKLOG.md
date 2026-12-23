@@ -42,8 +42,6 @@ with a `README.md` pointing back here. The item names its id as
   persists, and tell a hosted-runner assignment failure apart from a test failure.
 - [ ] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
   also covers a skipped run, which hid six months of skipped template consolidation.
-- [ ] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
-  `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
 
 
 - [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
@@ -343,6 +341,11 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
+  `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
+  Done 2026-12-23: a root `conftest.py` leaves `docs/templates` out of collection;
+  `tests/test_pytest_collection.py` covers it.
 
 - [x] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [x] [manual:2026-12-23] **Plan CI artifact uploads.** Decided: repositories that build a Python package upload the

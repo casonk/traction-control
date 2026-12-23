@@ -5,6 +5,10 @@ import stat
 import tempfile
 from pathlib import Path
 
+# Templates are copied into other repositories and test the tree they sit in, so
+# a whole-tree run here must not collect them.
+collect_ignore = ["docs/templates"]
+
 
 def _private_tempdir() -> None:
     """Keep test temp files out of a group- or world-writable ancestor.
