@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -75,30 +76,58 @@ def current_branch(repo: Path) -> str:
     return out
 
 
-def pr_state(repo: Path, branch: str, use_gh: bool) -> str | None:
-    """Most relevant PR state for ``branch``: merged > open > closed, or None."""
-    if not use_gh:
-        return None
-    proc = subprocess.run(
-        ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "state"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-    )
+def origin_slug(repo: Path) -> str | None:
+    """``owner/name`` of origin, so ``gh`` never picks a fork's upstream project."""
+    _, url = git(repo, "remote", "get-url", "origin")
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
+    return match.group(1) if match else None
+
+
+def pr_rows(repo: Path, branch: str) -> list[dict]:
+    """Every PR whose head is ``branch``; empty when GitHub cannot be asked."""
+    args = ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "state,headRefOid,mergeCommit"]
+    slug = origin_slug(repo)
+    if slug:
+        args += ["-R", slug]
+    proc = subprocess.run(args, cwd=repo, capture_output=True, text=True)
     if proc.returncode != 0 or not proc.stdout.strip():
-        return None
+        return []
     try:
-        states = {row.get("state", "").upper() for row in json.loads(proc.stdout)}
+        return list(json.loads(proc.stdout))
     except json.JSONDecodeError:
-        return None
-    for want in ("MERGED", "OPEN", "CLOSED"):
-        if want in states:
-            return want.lower()
-    return None
+        return []
+
+
+def merged_pr_covers(repo: Path, tip: str, rows: list[dict]) -> bool:
+    """True when a merged PR accounts for everything on ``tip``.
+
+    A merged PR alone proves nothing: commits can be added to its branch later.
+    The tip must be in the PR's head, or every file the branch changed must be
+    identical in the merge commit.
+    """
+    for row in rows:
+        if row.get("state", "").upper() != "MERGED":
+            continue
+        head = row.get("headRefOid") or ""
+        if head and git(repo, "merge-base", "--is-ancestor", tip, head)[0] == 0:
+            return True
+        merge = (row.get("mergeCommit") or {}).get("oid")
+        if not merge:
+            continue
+        rc, base = git(repo, "merge-base", tip, f"{merge}~1")
+        if rc != 0:
+            continue
+        rc, files = git(repo, "diff", "--name-only", base, tip)
+        if rc == 0 and files and git(repo, "diff", "--quiet", tip, merge, "--", *files.splitlines())[0] == 0:
+            return True
+    return False
 
 
 def classify(repo: Path, branch: str, use_gh: bool) -> tuple[str, str]:
-    """Return (category, one-line detail) for ``branch`` vs origin/main."""
+    """Return (category, one-line detail) for ``branch`` vs origin/main.
+
+    ``branch`` may be local or ``origin/<name>``.
+    """
     rc, _ = git(repo, "rev-parse", "--verify", "--quiet", "origin/main")
     if rc != 0:
         return "error", "no origin/main"
@@ -107,11 +136,13 @@ def classify(repo: Path, branch: str, use_gh: bool) -> tuple[str, str]:
     if ahead == "0":
         return "merged", "already in main's history"
 
-    pr = pr_state(repo, branch, use_gh)
-    if pr == "merged":
-        return "merged", f"merged PR (ahead={ahead}, main advanced)"
-    if pr == "open":
+    rows = pr_rows(repo, branch.removeprefix("origin/")) if use_gh else []
+    states = {row.get("state", "").upper() for row in rows}
+    if "OPEN" in states:
         return "open-pr", f"open PR (ahead={ahead})"
+    if merged_pr_covers(repo, branch, rows):
+        return "merged", f"merged PR (ahead={ahead}, main advanced)"
+    pr = "closed" if "CLOSED" in states else None
 
     # git merge-tree: does merging this branch into main change anything?
     proc = subprocess.run(
@@ -137,6 +168,8 @@ def classify(repo: Path, branch: str, use_gh: bool) -> tuple[str, str]:
 def discover_repos(root: Path) -> list[Path]:
     """Every git repo under ``root`` (by .git dir), skipping archives/worktrees."""
     repos = []
+    for gitdir in root.glob("*/*/*/.git"):
+        repos.append(gitdir.parent)
     for gitdir in root.glob("*/*/.git"):
         repos.append(gitdir.parent)
     for gitdir in root.glob("*/.git"):

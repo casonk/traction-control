@@ -5,10 +5,10 @@
 # default it only touches local state that is provably finished:
 #   - worktrees that are clean, unlocked, older than the age guard, and on a
 #     branch already in origin/main
-#   - local branches with a merged PR, or whose merge into origin/main is a no-op
+#   - local branches and branches on origin that are in main, whose merged PR
+#     accounts for every commit, or whose merge into origin/main is a no-op
 #
-# Two wider scopes are opt-in, because each reaches beyond this checkout:
-#   PORTFOLIO_PURGE_REMOTE_BRANCHES=1   also delete merged branches on origin
+# PORTFOLIO_PURGE_REMOTE_BRANCHES=0 leaves origin alone. One wider scope is opt-in:
 #   PORTFOLIO_PURGE_IMAGES=1            also prune dangling podman layers
 #
 # One retention rule is opt-in, because it deletes unmerged content on purpose:
@@ -51,7 +51,7 @@ mkdir -p "${LOG_DIR}"
 ARGS=(--portfolio-root "${PORTFOLIO_ROOT}" --verbose
       --min-age-days "${PORTFOLIO_PURGE_MIN_AGE_DAYS:-3}")
 [[ "${PORTFOLIO_PURGE_DRY_RUN:-0}" == "1" ]] || ARGS+=(--apply)
-[[ "${PORTFOLIO_PURGE_REMOTE_BRANCHES:-0}" == "1" ]] && ARGS+=(--remote-branches)
+[[ "${PORTFOLIO_PURGE_REMOTE_BRANCHES:-1}" == "1" ]] && ARGS+=(--remote-branches)
 [[ "${PORTFOLIO_PURGE_IMAGES:-0}" == "1" ]] && ARGS+=(--images)
 if [[ -n "${PORTFOLIO_PURGE_BACKUP_MAX_AGE_DAYS:-}" ]]; then
   ARGS+=(--expire-backups-after-days "${PORTFOLIO_PURGE_BACKUP_MAX_AGE_DAYS}")

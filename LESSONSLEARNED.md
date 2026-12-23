@@ -2334,6 +2334,8 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   left about 60 worktrees, 105 local branches, six merged remote branches, a
   forgotten VM, and 10 GB of unused images on one workstation, and separating
   the handful that still mattered from the rest took a manual sweep.
+- A merged pull request is not proof a branch is finished: commits can follow the merge. Compare the tip with what the
+  PR merged. Clean both ends: the host's delete-on-merge setting for origin, a scheduled purge for checkouts.
 - Tooling: `scripts/portfolio_purge.py`, scheduled weekly through
   `config/clockwork/portfolio-purge.toml`. It is a dry run unless `--apply` is
   given, and it builds on `scripts/branch_inventory.py` rather than

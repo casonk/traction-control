@@ -37,7 +37,8 @@ FAKE_GH = textwrap.dedent(
     elif parts[3:] == ["topics"] and method == "PUT":
         repo["meta"]["topics"] = json.load(sys.stdin)["names"]
     elif len(parts) == 3 and method == "PATCH":
-        repo["meta"]["description"] = rest[1].split("=", 1)[1]
+        key, value = rest[1].split("=", 1)
+        repo["meta"][key] = True if value == "true" else value
     elif parts[3:] == ["rulesets"] and method == "GET":
         out = [{"id": r["id"], "name": r["name"]} for r in repo["rulesets"]]
     elif parts[3:] == ["rulesets"] and method == "POST":

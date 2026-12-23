@@ -31,6 +31,8 @@ Main-branch guard:
   the local hooks installed by ``scripts/install_main_branch_guard.sh``.
 - ``allow_direct = true`` removes the ruleset and lets the local hooks pass.
 
+Every repository also deletes a pull request's branch when it merges.
+
 Commands:
 
 - ``check``: report missing or invalid files and drift from GitHub; exit 1 on
@@ -87,6 +89,8 @@ class Remote:
     default_branch: str
     description: str
     topics: tuple[str, ...] = ()
+    # None when the token cannot see the setting.
+    delete_branch_on_merge: bool | None = None
 
     @property
     def slug(self) -> str:
@@ -213,6 +217,7 @@ def fetch_remote(owner: str, name: str) -> Remote:
         default_branch=data["default_branch"],
         description=data.get("description") or "",
         topics=tuple(sorted(data.get("topics") or [])),
+        delete_branch_on_merge=data.get("delete_branch_on_merge"),
     )
 
 
@@ -263,6 +268,10 @@ def plan_repo(repo: Path, args: argparse.Namespace) -> tuple[str, list[str], lis
         findings.append(f"topics differ: GitHub has {list(remote.topics)!r}")
         actions.append(("topics", list(settings.topics)))
 
+    if remote.delete_branch_on_merge is False:
+        findings.append("delete branch on merge is off")
+        actions.append(("delete-branch-on-merge", True))
+
     if remote.visibility == "public":
         ruleset_id = guard_ruleset_id(remote)
         if settings.allow_direct and ruleset_id is not None:
@@ -282,6 +291,8 @@ def apply_action(slug: str, action: str, value: Any) -> None:
         gh_api("-X", "PATCH", f"repos/{slug}", "-f", f"description={value}")
     elif action == "topics":
         gh_api("-X", "PUT", f"repos/{slug}/topics", "--input", "-", stdin=json.dumps({"names": value}))
+    elif action == "delete-branch-on-merge":
+        gh_api("-X", "PATCH", f"repos/{slug}", "-F", "delete_branch_on_merge=true")
     elif action == "create-ruleset":
         gh_api("-X", "POST", f"repos/{slug}/rulesets", "--input", "-", stdin=json.dumps(ruleset_payload()))
     elif action == "update-ruleset":
