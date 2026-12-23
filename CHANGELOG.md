@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Dataset backups no longer report success when a directory cannot be listed or a file cannot be read: both
+  engines fail the run, and a partial copy never replaces a complete one.
 - K3s image refresh retries `verify.sh` for about a minute after a rollout before rolling back: a service can
   refuse connections for a few seconds after `rollout status` succeeds.
 - The shared top bar fits any number of items on a phone, with each icon above its label, so Clockwork's new

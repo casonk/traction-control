@@ -5,7 +5,8 @@ For data too large for the config store (databases, document archives, vaults): 
 ``config/state-datasets.local.toml`` becomes one ``tar.zst`` stream, encrypted with age to the portfolio's public recipients,
 written to an HDD, checked, and the oldest generations beyond ``keep`` are removed. SQLite files are copied with the
 SQLite backup API (a consistent snapshot, never a raw copy of a live file). A dataset whose files have not changed since
-its newest generation is skipped.
+its newest generation is skipped. A run that could not list or read every file fails, and its generation is marked
+incomplete: it never replaces a complete one.
 
 Subcommands: ``plan``, ``backup [NAME...]``, ``verify``, ``status``, ``restore``.
 
@@ -94,8 +95,15 @@ def resolve(path: str) -> Path:
     return p if p.is_absolute() else PORTFOLIO_ROOT / p
 
 
-def collect(ds: dict) -> tuple[list[tuple[str, Path]], set[Path]]:
-    """Regular files of a dataset as (archive name, source), and the set of SQLite sources among them."""
+def collect(ds: dict, errors: list[str] | None = None) -> tuple[list[tuple[str, Path]], set[Path]]:
+    """Regular files of a dataset as (archive name, source), and the set of SQLite sources among them.
+
+    Anything that exists but cannot be listed or examined is added to ``errors``; a file that vanished is not.
+    """
+    def note(exc: OSError) -> None:
+        if errors is not None and not isinstance(exc, FileNotFoundError):
+            errors.append(f"{exc.filename}: {exc.strerror}")
+
     excludes = ds.get("exclude", [])
     sqlite_paths = {resolve(p) for p in ds.get("sqlite", [])}
     files: dict[str, Path] = {}
@@ -103,9 +111,15 @@ def collect(ds: dict) -> tuple[list[tuple[str, Path]], set[Path]]:
     for pattern in ds.get("globs", []):
         bases += sorted(PORTFOLIO_ROOT.glob(pattern))
     for base in bases:
-        if not base.exists():
+        try:
+            base_mode = base.stat().st_mode
+        except OSError as exc:
+            note(exc)
             continue
-        candidates = [base] if base.is_file() else [Path(d, f) for d, _ds, fs in os.walk(base) for f in fs]
+        if stat.S_ISREG(base_mode):
+            candidates = [base]
+        else:
+            candidates = [Path(d, f) for d, _ds, fs in os.walk(base, onerror=note) for f in fs]
         for f in candidates:
             name = f.as_posix().lstrip("/")
             if any(fnmatch.fnmatch(name, e) or fnmatch.fnmatch(f.name, e) for e in excludes):
@@ -114,7 +128,8 @@ def collect(ds: dict) -> tuple[list[tuple[str, Path]], set[Path]]:
                 continue  # the SQLite snapshot already includes the WAL's content
             try:
                 st = f.lstat()
-            except OSError:
+            except OSError as exc:
+                note(exc)
                 continue
             if stat.S_ISREG(st.st_mode):
                 files[name] = f
@@ -149,7 +164,11 @@ def _meta(archive: Path) -> dict:
         return {}
 
 
-def write_archive(files, sqlite_paths, output: Path, recips: list[str]) -> tuple[str, int]:
+def newest_complete(gens: list[Path]) -> Path | None:
+    return next((g for g in reversed(gens) if not _meta(g).get("incomplete")), None)
+
+
+def write_archive(files, sqlite_paths, output: Path, recips: list[str], errors: list[str] | None = None) -> tuple[str, int]:
     """Stream files -> tar -> zstd -> age -> output. Returns (ciphertext sha256, ciphertext bytes)."""
     age_cmd = ["age"] + [x for r in recips for x in ("-r", r)]
     zstd = subprocess.Popen(["zstd", "-T0", "-q", "-3"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
@@ -181,8 +200,11 @@ def write_archive(files, sqlite_paths, output: Path, recips: list[str]) -> tuple
                     info.uname = info.gname = ""
                     with source.open("rb") as fh:
                         tar.addfile(info, fh)
-                except OSError:
+                except FileNotFoundError:
                     continue  # vanished while backing up
+                except OSError as exc:
+                    if errors is not None:
+                        errors.append(f"{path}: {exc.strerror}")
     finally:
         zstd.stdin.close()  # type: ignore[union-attr]
         t.join()
@@ -247,18 +269,26 @@ def check_destination(dest: Path, allow_flash: bool) -> None:
 
 def backup_dataset(ds: dict, dest: Path, recips: list[str], identity: Path, keep: int, *, force: bool, verify: bool) -> str:
     name = ds["name"]
-    files, sqlite_paths = collect(ds)
+    errors: list[str] = []
+    files, sqlite_paths = collect(ds, errors)
     if not files:
+        if errors:
+            raise BackupError(f"incomplete: {len(errors)} path(s) could not be listed or read, nothing was backed up")
         return f"{name}: nothing to back up (paths missing or empty)"
     fp = fingerprint(files)
     existing = generations(dest, name)
-    if existing and not force and _meta(existing[-1]).get("fingerprint") == fp:
+    last = _meta(existing[-1]) if existing else {}
+    if existing and not force and last.get("fingerprint") == fp and bool(last.get("incomplete")) == bool(errors):
+        if errors:  # the partial copy is already on disk; keep failing without writing it again
+            raise BackupError(f"incomplete: {len(errors)} path(s) could not be listed or read; "
+                              f"{existing[-1].name} holds the rest")
         return f"{name}: unchanged since {existing[-1].name}"
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     out = dest / f"{name}-{stamp}.tar.zst.age"
-    sha, size = write_archive(files, sqlite_paths, out, recips)
+    sha, size = write_archive(files, sqlite_paths, out, recips, errors)
     meta = {"name": name, "created": int(time.time()), "files": len(files), "source_bytes": sum(p.stat().st_size for _, p in files if p.exists()),
-            "bytes": size, "sha256": sha, "fingerprint": fp, "sqlite": len(sqlite_paths), "verified": False}
+            "bytes": size, "sha256": sha, "fingerprint": fp, "sqlite": len(sqlite_paths), "verified": False,
+            "incomplete": len(errors)}
     meta_path = out.with_name(out.name + ".json")
     meta_path.write_text(json.dumps(meta, indent=1, sort_keys=True) + "\n")
     os.chmod(meta_path, 0o600)
@@ -271,9 +301,17 @@ def backup_dataset(ds: dict, dest: Path, recips: list[str], identity: Path, keep
             raise
         meta["verified"] = True
         meta_path.write_text(json.dumps(meta, indent=1, sort_keys=True) + "\n")
-        for old in generations(dest, name)[:-keep]:
+        gens = generations(dest, name)
+        partial = [g for g in gens if _meta(g).get("incomplete")]
+        if errors:  # a partial run thins only older partial copies, never a complete generation
+            expired = partial[:-1]
+        else:
+            expired = partial + [g for g in gens if g not in partial][:-keep]
+        for old in expired:
             old.unlink(missing_ok=True)
             old.with_name(old.name + ".json").unlink(missing_ok=True)
+    if errors:
+        raise BackupError(f"incomplete: {len(errors)} path(s) could not be listed or read; {out.name} holds the rest")
     return f"{name}: wrote {out.name} ({len(files)} files, {size} bytes{', verified' if meta['verified'] else ''})"
 
 
@@ -309,11 +347,14 @@ def cmd_plan(cfg: dict, _args) -> int:
     dest = Path(cfg.get("dest", DEFAULT_DEST)).expanduser()
     print(f"destination {dest} ({disk_kind(str(dest))})")
     for ds in cfg.get("dataset", []):
-        files, sq = collect(ds)
+        errors: list[str] = []
+        files, sq = collect(ds, errors)
         size = sum(p.stat().st_size for _, p in files if p.exists())
         prior = generations(dest, ds["name"]) if dest.exists() else []
         changed = not prior or _meta(prior[-1]).get("fingerprint") != fingerprint(files)
         print(f"  {ds['name']:<28} {len(files):>7} files {size / 1e6:>10.1f} MB  sqlite {len(sq)}  {'CHANGED' if changed else 'unchanged'}")
+        for error in errors:
+            print(f"    cannot read {error}")
     return 0
 
 
@@ -326,11 +367,19 @@ def cmd_status(cfg: dict, args) -> int:
             print(f"{ds['name']}: no backup")
             bad += 1
             continue
-        meta = _meta(gens[-1])
+        complete = newest_complete(gens)
+        if complete is None:
+            print(f"{ds['name']}: no complete backup ({len(gens)} incomplete generation(s) only)")
+            bad += 1
+            continue
+        meta = _meta(complete)
         age_days = (time.time() - meta.get("created", 0)) / 86400
         flag = ""
         if not meta.get("verified"):
             flag = " NOT VERIFIED"
+            bad += 1
+        if complete != gens[-1]:
+            flag += " INCOMPLETE (the newest run could not read every file)"
             bad += 1
         if args.max_age_days is not None and age_days > args.max_age_days:
             flag += f" STALE (> {args.max_age_days} days)"
@@ -368,6 +417,8 @@ def cmd_restore(cfg: dict, args) -> int:
         gens = [g for g in gens if args.generation in g.name]
     if not gens:
         raise BackupError(f"no matching generation of {args.name}")
+    else:
+        gens = [newest_complete(gens) or gens[-1]]
     target = Path(args.to)
     if target.exists() and any(target.iterdir()):
         raise BackupError(f"{target} is not empty; restore only into a new directory")

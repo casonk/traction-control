@@ -44,9 +44,6 @@ with a `README.md` pointing back here. The item names its id as
   also covers a skipped run, which hid six months of skipped template consolidation.
 
 
-- [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
-  cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
-  report success. Count those errors and treat the dataset as incomplete.
 - [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. A full run was watched on 2026-11-30, and the images it held for uncommitted source were redeployed from committed code and refreshed. Left: check the first unattended runs; raise the memory limit if a large rebuild stalls (that run reached the 4 GiB ceiling without a kill); cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
 
 - [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
@@ -341,6 +338,12 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
+  cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
+  report success. Count those errors and treat the dataset as incomplete.
+  Done 2026-12-23: `collect` records unlistable and unreadable paths; both engines fail the run and keep the
+  partial copy apart from complete ones.
 
 - [x] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
   `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
