@@ -11,6 +11,7 @@ All notable changes to `traction-control` are documented here.
 - Runner failover no longer blames the previous pool's runs on the new one, re-runs a cancelled run only once it has
   finished (retrying a refused re-run), and records each move as it happens, so a `gh` timeout cannot strand a
   repository on a fallback pool.
+- Repo mail delivers a file re-sent to a second repository, and `send` refuses names the router never picks up.
 - Codecov coverage repair now also handles pull requests that merged before it could reach them: a few at a time, it adds
   the tests in a new pull request. The monitor names the repository when opening its backlog pull request, which failed
   silently on fork checkouts, and retries a failed one.

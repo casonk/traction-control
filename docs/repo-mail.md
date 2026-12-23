@@ -41,7 +41,9 @@ From inside a repository:
 python3 <repo>/util-repos/traction-control/scripts/repo_mail.py send report.md --to clockwork --note "why"
 ```
 
-Omit `--to` to let the router decide. By hand, put the file in `.outbox/`, with
+Omit `--to` to let the router decide. `send` refuses a name the router never
+picks up: a dotfile, `~$` file, partial-upload suffix such as `.tmp`, `sent`,
+`sorted` or `*.route.json`. By hand, put the file in `.outbox/`, with
 an optional `<name>.route.json` holding `{"to": "<repository>", "note": "..."}`.
 A file put straight into an `.inbox/` is processed by that repository's agent.
 
@@ -58,7 +60,9 @@ no partial upload.
   to `sorted/<project>/` (drop folder) or `.outbox/sent/` (repository). A folder
   the desktop user cannot move stays where it is and is routed once.
 - Symlinks and special files are never copied. Identical content from the same
-  source goes to `sorted/duplicates/` without being delivered again.
+  source is not delivered again: a drop folder files it in `sorted/duplicates/`,
+  an outbox under `sent/`. Content addressed to a repository that has not had it
+  is delivered.
 
 The router never writes a backlog.
 

@@ -302,8 +302,11 @@ def send(settings: Settings, repos: dict[str, Repo], args: argparse.Namespace) -
         raise MailError(f"no such file or folder: {path}")
     sender = common.find_repo(repos, args.sender or str(Path.cwd()))
     recipient = common.find_repo(repos, args.to).name if args.to else ""
+    name = path.resolve().name
+    if router.never_routed(common.Source(f"outbox:{sender.name}", sender.outbox), name):
+        raise MailError(f"the router never picks up the name {name}; rename it and send again")
     common.ensure_mailboxes(sender)
-    target = common.free_name(sender.outbox, path.resolve().name)
+    target = common.free_name(sender.outbox, name)
     staging = sender.outbox / f".staging-{target.name}"
     try:
         common.copy_delivery(path.resolve(), staging, settings.max_files)

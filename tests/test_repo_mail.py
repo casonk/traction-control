@@ -297,6 +297,60 @@ class RoutingTests(MailCase):
         self.assertIn("unknown repository", log)
         self.assertTrue((self.repo().outbox / "a.md").exists())
 
+    def send(self, *arguments):
+        parsed = cli.build_parser().parse_args(["send", *arguments])
+        with contextlib.redirect_stdout(io.StringIO()):
+            return cli.send(self.settings, self.repos, parsed)
+
+    def test_the_same_file_sent_to_a_second_repository_is_delivered(self):
+        source = self.tmp / "report.md"
+        source.write_text("for two")
+        model = FakeModel(routes=[AssertionError("the router asked the model")])
+        for recipient in ("ledger", "traction-control"):
+            self.send(str(source), "--from", "widget", "--to", recipient, "--note", recipient)
+            code, log = self.run_mail(model)
+            self.assertEqual(code, 0, log)
+
+        delivered = {
+            name: list((self.repo(name).inbox / "processed").glob("*/payload/report.md"))
+            for name in ("ledger", "traction-control")
+        }
+        self.assertEqual([len(found) for found in delivered.values()], [1, 1], delivered)
+        ids = {found[0].parents[1].name for found in delivered.values()}
+        self.assertEqual(len(ids), 2)
+        sidecars = (self.repo().outbox / "sent").glob("*/report.md.route.json")
+        self.assertEqual(
+            sorted(json.loads(p.read_text())["to"] for p in sidecars),
+            ["ledger", "traction-control"],
+        )
+
+        self.send(str(source), "--from", "widget", "--to", "ledger")
+        code, log = self.run_mail(model)
+        self.assertIn("same content as an earlier delivery", log)
+
+    def test_a_record_from_before_destinations_were_keyed_still_counts(self):
+        source = self.tmp / "report.md"
+        source.write_text("once")
+        self.send(str(source), "--from", "widget", "--to", "ledger")
+        self.run_mail()
+        state = json.loads(self.settings.state_file.read_text())
+        state["routed"] = {k.split(">")[0]: v for k, v in state["routed"].items()}
+        self.settings.state_file.write_text(json.dumps(state))
+
+        self.send(str(source), "--from", "widget", "--to", "ledger")
+        code, log = self.run_mail()
+        self.assertIn("same content as an earlier delivery", log)
+
+    def test_send_refuses_names_the_router_never_picks_up(self):
+        names = (".editorconfig", "dump.tmp", "~$draft.docx", "sent", "sorted", "a.route.json")
+        for name in names:
+            source = self.tmp / name
+            source.write_text("x")
+            with self.subTest(name=name), self.assertRaisesRegex(common.MailError, "never"):
+                self.send(str(source), "--from", "widget", "--to", "ledger")
+        outbox = self.repo().outbox
+        self.assertEqual([p.name for p in outbox.glob("*") if p.name != ".gitignore"], [])
+
     def test_identical_content_is_not_delivered_twice(self):
         (self.dev / "notes.md").write_text("same")
         self.run_mail()
