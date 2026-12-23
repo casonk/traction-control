@@ -174,7 +174,7 @@ class RefreshCase(unittest.TestCase):
         self.world = World()
         self.log: list[str] = []
         self.refresher = refresh.Refresher(
-            Path(self._tmp.name) / "state", self.world.run, lambda _ref: True, self.log.append
+            Path(self._tmp.name) / "state", self.world.run, lambda _ref: True, self.log.append, lambda _seconds: None
         )
 
     def go(self, *, apply: bool = True, force: bool = False) -> refresh.Outcome:
@@ -351,7 +351,7 @@ class Promotion(RefreshCase):
         self.assertEqual(self.world.registry, "running")
 
     def test_a_failed_verify_after_promotion_puts_the_previous_image_back(self) -> None:
-        self.world.verify = [True, False, True]
+        self.world.verify = [True, *[False] * refresh.VERIFY_ATTEMPTS, True]
         outcome = self.go()
         self.assertEqual(outcome.status, "rolled-back", outcome.detail)
         self.assertEqual(self.live_pushes(), ["candidate", "running"])
@@ -360,8 +360,14 @@ class Promotion(RefreshCase):
         restarts = [c for c in self.world.calls if c[0] == "kubectl" and "restart" in c]
         self.assertEqual(len(restarts), 2)
 
+    def test_a_slow_first_answer_after_the_rollout_is_not_rolled_back(self) -> None:
+        self.world.verify = [True, False, True]
+        outcome = self.go()
+        self.assertEqual(outcome.status, "refreshed", outcome.detail)
+        self.assertEqual(self.live_pushes(), ["candidate"])
+
     def test_a_rollback_that_fails_says_so(self) -> None:
-        self.world.verify = [True, False]
+        self.world.verify = [True, *[False] * refresh.VERIFY_ATTEMPTS]
         real = self.world.run
 
         def run(command, **kwargs):

@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- K3s image refresh retries `verify.sh` for about a minute after a rollout before rolling back: a service can
+  refuse connections for a few seconds after `rollout status` succeeds.
 - The shared top bar fits any number of items on a phone, with each icon above its label, so Clockwork's new
   Pins menu is not wrapped or cut off.
 

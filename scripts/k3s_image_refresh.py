@@ -339,6 +339,10 @@ def application_roots(containerfile: Path) -> list[str]:
     return sorted(roots)
 
 
+# verify.sh runs this many times, this far apart, before a fresh rollout is judged broken.
+VERIFY_ATTEMPTS = 4
+VERIFY_PAUSE_SECONDS = 20
+
 # ---- the refresher -------------------------------------------------------------------------------------------
 
 
@@ -349,8 +353,10 @@ class Refresher:
         runner: Runner = run_command,
         has_image: Callable[[str], bool] = registry_has,
         log: Callable[[str], None] = print,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.state_dir, self.run, self.has_image, self.log = state_dir, runner, has_image, log
+        self.sleep = sleep
 
     # ---- state ----
 
@@ -599,12 +605,22 @@ class Refresher:
                     f"rollout {verb} of {namespace}/{name}", env=kube_env(), timeout=660,
                 )
 
+    def verify_rolled(self, image: Image) -> str | None:
+        """``verify.sh`` just after a rollout, when the service may not be routed to the new pod yet."""
+        for attempt in range(1, VERIFY_ATTEMPTS + 1):
+            problem = self.hook(image, "verify.sh")
+            if problem is None or attempt == VERIFY_ATTEMPTS:
+                return problem
+            self.log(f"{image.name}: verify.sh failed after the rollout; trying again in {VERIFY_PAUSE_SECONDS}s")
+            self.sleep(VERIFY_PAUSE_SECONDS)
+        return None
+
     def promote(self, image: Image) -> tuple[str, str]:
         """Push the candidate live; on any failure put the previous image back."""
         try:
             self.push(image.local, image.ref)
             self.roll(image)
-            problem = self.hook(image, "verify.sh")
+            problem = self.verify_rolled(image)
             if problem is None:
                 return "refreshed", ""
             raise RefreshError(f"verify.sh failed after promotion: {problem}")
@@ -613,7 +629,7 @@ class Refresher:
                 self.push(image.previous, image.ref)
                 self.must(["podman", "tag", image.previous, image.local], "restoring the local tag")
                 self.roll(image)
-                problem = self.hook(image, "verify.sh")
+                problem = self.verify_rolled(image)
             except RefreshError as worse:
                 return "failed", f"{failure}\nROLLBACK FAILED, check this by hand: {worse}"
             note = "the previous image is back and verifies" if problem is None else (
