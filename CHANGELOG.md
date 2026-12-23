@@ -4,6 +4,9 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The shared top bar fits any number of items on a phone, with each icon above its label, so Clockwork's new
+  Pins menu is not wrapped or cut off.
+
 - Fix the template consolidation job, which skipped the whole run whenever any repository had uncommitted policy
   files or was in use: those repositories are now off limits and the rest are reviewed.
 - Clean up stale branches: the weekly purge now also deletes finished branches on origin, a merged pull request only
