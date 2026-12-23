@@ -1,12 +1,12 @@
 You are running an unattended Codecov coverage-repair task from `./util-repos/traction-control`.
 
 Goal:
-- Each row below is an open pull request where Codecov reported that the patch (the lines the pull request changes) is not fully covered by tests.
-- Raise the patch coverage on the pull request's own branch by adding meaningful tests, so the pull request merges with its changed lines covered.
+- Each row below is a pull request where Codecov reported that the patch (the lines the pull request changes) is not fully covered by tests.
+- Cover those lines with meaningful tests: on the pull request's own branch while it is open (`status` `candidate`), or in a new pull request once it has merged (`status` `merged`).
 
 Working rules:
 - Read `AGENTS.md`, `LESSONSLEARNED.md`, and `CHATHISTORY.md` in `traction-control` first.
-- Work only on rows whose `status` is `candidate`.
+- Work only on rows whose `status` is `candidate` or `merged`. The rules below apply to both, except where `Merged rows` says otherwise.
 - Read the target repo's `AGENTS.md`, `LESSONSLEARNED.md`, and `CHATHISTORY.md` before editing.
 - Re-check each pull request first with `gh pr view <pr> -R <repo_slug> --json state,headRefName,isDraft`. If it is no longer open, skip it and say so.
 - Read the Codecov comment (`comment_url`) and the files it names. The `files` column lists the files with missing lines and how many lines are missing.
@@ -18,9 +18,16 @@ Working rules:
 - After pushing, check the new hosted run and the new Codecov comment. If patch coverage is still short, make one more focused pass; stop after two passes and report what is left.
 - Hosted runners can be blocked by billing. If checks fail before any job starts, say so and do not treat it as a coverage problem.
 
+Merged rows:
+- The pull request is already merged, so do not push to its old branch. Create the worktree from `origin/main` on a new branch named exactly as the `branch` column (`test/codecov-pr<pr>`).
+- The `files` column is empty; take the files and missing lines from the Codecov comment. Lines since removed or already covered need no test.
+- Open one pull request with `gh pr create -R <repo_slug> --head <branch> --base main`, titled `test: cover the lines changed in #<pr>`. In the same pull request mark the `codecov-pr:<pr>` backlog item `[x]` with a one-line note, adding the item as done if it is not on `main`. Do not merge it.
+- If no test is needed, still open that pull request with only the backlog update and the reason.
+- If you cannot cover everything, leave the item pending with a note of what remains; the branch name is how a later run knows work is in progress.
+
 Backlog:
 - The monitor opens a separate pull request that adds a pending item to the repo's `BACKLOG.md`, tagged `[codecov:YYYY-MM-DD]` and containing `codecov-pr:<pr>`. Do not duplicate it.
-- When you have raised the patch to fully covered, find that item (on the default branch or in its open backlog pull request) and mark it `[x]` with a one-line note in a small follow-up change on the default-branch flow (branch and pull request, never a direct push). If coverage is not fully raised, leave the item pending and add a short note of what remains.
+- For `candidate` rows: when you have raised the patch to fully covered, find that item (on the default branch or in its open backlog pull request) and mark it `[x]` with a one-line note in a small follow-up change on the default-branch flow (branch and pull request, never a direct push). If coverage is not fully raised, leave the item pending and add a short note of what remains.
 
 Reporting:
 - Update local `CHATHISTORY.md` in `traction-control` and in each repo you changed.

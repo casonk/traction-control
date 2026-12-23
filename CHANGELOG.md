@@ -4,6 +4,9 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Codecov coverage repair now also handles pull requests that merged before it could reach them: a few at a time, it adds
+  the tests in a new pull request. The monitor names the repository when opening its backlog pull request, which failed
+  silently on fork checkouts, and retries a failed one.
 - Keep private-repository CI on GitHub-hosted runners by default and fail it over `hosted -> azure -> local` when runs are
   stuck or refused (`scripts/runner_failover.py`, five-minute user timer), restoring hosted after a cooldown. The Azure power timer
   now only counts repositories that point at Azure, so a hosted queue no longer starts the VM.

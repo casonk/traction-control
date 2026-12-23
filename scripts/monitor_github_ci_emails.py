@@ -529,7 +529,8 @@ def _git(args: list[str], *, cwd: Path) -> str:
 
 def build_repo_index(portfolio_root: Path) -> dict[str, str]:
     repo_index: dict[str, str] = {}
-    for git_dir in portfolio_root.rglob(".git"):
+    # A linked worktree has a ".git" file; list real checkouts first so a temporary one never wins.
+    for git_dir in sorted(portfolio_root.rglob(".git"), key=lambda path: (path.is_file(), str(path))):
         try:
             rel_git = git_dir.relative_to(portfolio_root)
         except ValueError:

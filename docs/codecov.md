@@ -111,6 +111,18 @@ would rather not keep an upload token in its GitHub secrets.
 - A test that asserts an exact timing can fail only under coverage, because tracing
   slows the code. Give such a test an injected clock.
 
+## Coverage repair
+
+`scripts/monitor_codecov_emails.py` (user timer) reads Codecov's pull-request comments from Gmail, records a backlog
+item in the flagged repository and schedules `codecov-repair-agentic.service`.
+
+- While the pull request is open, the agent adds tests to its branch.
+- Once it has merged, the agent adds them in a new pull request from `test/codecov-pr<pr>`, which also marks the backlog
+  item done. Those pull requests wait for your review; nothing merges them.
+- Merged ones go oldest first, two per batch and at most one batch every six hours, with two attempts each
+  (`CODECOV_EMAIL_MERGED_REPAIR_LIMIT`, `CODECOV_EMAIL_MERGED_REPAIR_INTERVAL_HOURS`, `CODECOV_EMAIL_MAX_ATTEMPTS`;
+  a limit of `0` turns this off). No batch is queued while the repair job would defer to another agent in this checkout.
+
 ## Rotate or remove
 
 - **Rotate the PAT:** create a new one in Codecov, update the `infra` vault entry,

@@ -148,7 +148,9 @@ def make_config(tmp: Path, **overrides) -> "mon.MonitorConfig":
 class FakeRunner:
     """Records commands; answers gh/git/systemd-run like a healthy host."""
 
-    def __init__(self, pr_state: str = "OPEN", cross: bool = False, backlog: str = "## Pending\n\n## Done\n") -> None:
+    def __init__(self, pr_state: str = "OPEN", cross: bool = False, backlog: str = "## Pending\n\n## Done\n",
+                 repair_prs: str = "[]", busy: bool = False) -> None:
+        self.repair_prs, self.busy = repair_prs, busy
         self.calls: list[list[str]] = []
         self.pr_state, self.cross, self.backlog = pr_state, cross, backlog
 
@@ -158,6 +160,10 @@ class FakeRunner:
             Path(args[-2]).mkdir(parents=True, exist_ok=True)  # git creates the checkout directory
         if args[:3] == ["gh", "pr", "view"]:
             return Result(stdout=json.dumps({"state": self.pr_state, "headRefName": "feat/x", "isCrossRepository": self.cross}))
+        if args[:2] == ["bash", "-c"]:
+            return Result(returncode=0 if self.busy else 1)
+        if args[:3] == ["gh", "pr", "list"]:
+            return Result(stdout=self.repair_prs)
         if args[:2] == ["git", "show"]:
             return Result(stdout=self.backlog)
         if args[:3] == ["gh", "pr", "create"]:
@@ -203,7 +209,8 @@ class ProcessTests(unittest.TestCase):
 
     def test_merged_pr_gets_backlog_but_no_repair(self) -> None:
         runner = FakeRunner(pr_state="MERGED")
-        _, summary = mon.process(make_config(self.tmp), self.comments(), {}, today="d", runner=runner)
+        config = make_config(self.tmp, merged_limit=0)
+        _, summary = mon.process(config, self.comments(), {}, today="d", runner=runner)
         self.assertTrue(summary["actions"][0]["backlog"].startswith("opened"))
         self.assertIn("not open", summary["actions"][0]["repair"])
         self.assertEqual(summary["candidates"], 0)
@@ -262,6 +269,94 @@ class ProcessTests(unittest.TestCase):
         _, summary = mon.process(config, self.comments(), {}, today="d", runner=runner)
         self.assertNotIn("backlog", summary["actions"][0])
         self.assertEqual(runner.calls, [])
+
+
+class MergedTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        (self.tmp / "util-repos" / "widgets").mkdir(parents=True)
+
+    def state(self, *numbers: int, **extra) -> dict:
+        return {
+            "prs": {
+                f"example/widgets#{n}": {
+                    "repo_slug": "example/widgets", "repo_rel": "util-repos/widgets", "pr": n,
+                    "comment_id": "1", "backlog_pr": "x", "patch_pct": 50.0, "missing_lines": 3,
+                    "last_seen_at": f"2026-01-{n:02d}", **extra,
+                }
+                for n in numbers
+            }
+        }
+
+    def run_once(self, state, runner, **overrides):
+        return mon.process(make_config(self.tmp, **overrides), [], state, today="d", runner=runner)
+
+    def test_oldest_merged_prs_are_queued_in_a_limited_batch(self) -> None:
+        runner = FakeRunner(pr_state="MERGED")
+        state, summary = self.run_once(self.state(3, 1, 2), runner)
+        self.assertEqual(summary["merged"], ["example/widgets#1", "example/widgets#2"])
+        self.assertEqual(len(runner.ran("systemd-run")), 1)
+        row = (self.tmp / "cand.tsv").read_text().splitlines()[1].split("\t")
+        self.assertEqual((row[0], row[4]), ("merged", "test/codecov-pr1"))
+        self.assertEqual(state["prs"]["example/widgets#1"]["merged_attempts"], 1)
+
+    def test_batches_are_spaced_out(self) -> None:
+        state, _ = self.run_once(self.state(1, 2, 3), FakeRunner(pr_state="MERGED"))
+        _, summary = self.run_once(state, FakeRunner(pr_state="MERGED"))
+        self.assertEqual(summary["candidates"], 0)
+        _, summary = self.run_once(state, FakeRunner(pr_state="MERGED"), merged_interval_hours=0)
+        self.assertEqual(summary["candidates"], 2)
+
+    def test_busy_checkout_queues_nothing_and_costs_no_attempt(self) -> None:
+        state, summary = self.run_once(self.state(1), FakeRunner(pr_state="MERGED", busy=True))
+        self.assertEqual(summary["candidates"], 0)
+        self.assertNotIn("merged_attempts", state["prs"]["example/widgets#1"])
+        self.assertIsNone(state["last_merged_batch_at"])
+
+    def test_current_checkout_replaces_a_recorded_path_that_is_gone(self) -> None:
+        state = self.state(1, repo_rel="gone")
+        _, summary = self.run_once(state, FakeRunner(pr_state="MERGED"))
+        self.assertEqual(summary["candidates"], 0)
+        config = make_config(self.tmp)
+        _, summary = mon.process(config, [], state, today="d", runner=FakeRunner(pr_state="MERGED"), repo_index=INDEX)
+        self.assertEqual(summary["candidates"], 1)
+
+    def test_open_repair_pr_is_left_alone(self) -> None:
+        _, summary = self.run_once(self.state(1), FakeRunner(pr_state="MERGED", repair_prs='[{"state":"OPEN"}]'))
+        self.assertEqual(summary["candidates"], 0)
+
+    def test_finished_work_is_marked_resolved(self) -> None:
+        for runner in (
+            FakeRunner(pr_state="MERGED", repair_prs='[{"state":"MERGED"}]'),
+            FakeRunner(pr_state="MERGED", backlog="- [x] done (codecov-pr:1, url)\n"),
+            FakeRunner(pr_state="CLOSED"),
+        ):
+            state, summary = self.run_once(self.state(1), runner)
+            self.assertEqual(summary["candidates"], 0)
+            self.assertIn("resolved_at", state["prs"]["example/widgets#1"])
+
+    def test_done_marker_of_another_pr_does_not_count(self) -> None:
+        runner = FakeRunner(pr_state="MERGED", backlog="- [x] done (codecov-pr:12, url)\n")
+        _, summary = self.run_once(self.state(1), runner)
+        self.assertEqual(summary["candidates"], 1)
+
+    def test_attempts_are_capped_and_limit_zero_disables(self) -> None:
+        _, summary = self.run_once(self.state(1, merged_attempts=2), FakeRunner(pr_state="MERGED"))
+        self.assertEqual(summary["candidates"], 0)
+        _, summary = self.run_once(self.state(1), FakeRunner(pr_state="MERGED"), merged_limit=0)
+        self.assertEqual(summary["candidates"], 0)
+
+    def test_failed_backlog_pr_is_retried_and_names_the_repository(self) -> None:
+        comment = mon.parse_codecov_comment(message(FAILING), INDEX)
+        state = {"prs": {"example/widgets#42": {"comment_id": comment.comment_id}}}
+        runner = FakeRunner()
+        new_state, _ = mon.process(make_config(self.tmp), [comment], state, today="d", runner=runner)
+        create = runner.ran("gh", "pr", "create")[0]
+        self.assertEqual(create[create.index("-R") + 1], "example/widgets")
+        self.assertIn("backlog_pr", new_state["prs"]["example/widgets#42"])
+        self.assertEqual(runner.ran("systemd-run"), [])
 
 
 class CliTests(unittest.TestCase):

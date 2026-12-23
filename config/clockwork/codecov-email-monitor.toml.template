@@ -20,6 +20,8 @@ CODECOV_EMAIL_TRIGGER_REPAIR_DELAY_MINUTES = "15"
 CODECOV_EMAIL_TRIGGER_REPAIR_SERVICE = "codecov-repair-agentic.service"
 CODECOV_EMAIL_TRIGGER_REPAIR_UNIT = "codecov-repair-agentic-email-trigger"
 CODECOV_EMAIL_MAX_ATTEMPTS = "2"
+CODECOV_EMAIL_MERGED_REPAIR_LIMIT = "2"
+CODECOV_EMAIL_MERGED_REPAIR_INTERVAL_HOURS = "6"
 # The operator already receives the Codecov emails, so this job sends no
 # notification and never moves or marks a message.
 

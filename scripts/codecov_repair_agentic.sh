@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # codecov_repair_agentic.sh — consume the Codecov monitor's candidate file and run
-# the unattended agent to raise patch coverage on each open pull request.
+# the unattended agent to raise patch coverage for each pull request.
 
 set -euo pipefail
 
@@ -77,7 +77,7 @@ done
 [[ -f "${PROMPT_FILE}" ]] || fail "missing prompt file: ${PROMPT_FILE}"
 [[ -f "${CANDIDATE_FILE}" ]] || fail "missing candidate file: ${CANDIDATE_FILE}"
 
-candidate_count="$(awk -F '\t' 'NR > 1 && $1 == "candidate" {count++} END {print count + 0}' "${CANDIDATE_FILE}")"
+candidate_count="$(awk -F '\t' 'NR > 1 && ($1 == "candidate" || $1 == "merged") {count++} END {print count + 0}' "${CANDIDATE_FILE}")"
 if (( candidate_count == 0 )); then
   printf 'info: no candidate repos found in %s\n' "${CANDIDATE_FILE}"
   exit 0
