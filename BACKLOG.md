@@ -16,6 +16,20 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
+  `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
+  Have it land its findings through a branch and pull request.
+- [ ] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
+  repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
+  persists, and tell a hosted-runner assignment failure apart from a test failure.
+- [ ] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
+  also covers a skipped run, which hid six months of skipped template consolidation.
+- [ ] [manual:2026-12-23] **Find why the K3s image refresh could not verify a restored image** — verification failed
+  right after a rollback (connection timeouts through the loopback bridge) and passed unchanged later the same day.
+  It may be checking before the restored pod and bridge are ready.
+- [ ] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
+  `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
+
 
 - [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
   cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
