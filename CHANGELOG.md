@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Fix the template consolidation job, which skipped the whole run whenever any repository had uncommitted policy
+  files or was in use: those repositories are now off limits and the rest are reviewed.
 - Clean up stale branches: the weekly purge now also deletes finished branches on origin, a merged pull request only
   counts when it accounts for every commit on the branch, `gh` is asked about the repository itself on fork checkouts,
   and a weekly agent (`scripts/branch_review_agentic.sh`) settles what the purge cannot, after bundling each branch.
