@@ -9,11 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import branch_inventory  # noqa: E402
 import portfolio_purge as purge  # noqa: E402
 
 GIT_ENV = {
@@ -348,6 +350,37 @@ class PortfolioPurgeTests(unittest.TestCase):
         self.assertIn("refs/heads/main", heads)
 
 
+    # -- merged pull requests ----------------------------------------------
+
+    def merged_pr(self, branch: str) -> list[dict]:
+        head = sh(self.repo, "rev-parse", branch)
+        merge = sh(self.repo, "rev-parse", "main")
+        return [{"state": "MERGED", "headRefOid": head, "mergeCommit": {"oid": merge}}]
+
+    def test_merged_pr_accounts_only_for_what_it_merged(self) -> None:
+        self.squash_merged_branch("done")
+        rows = self.merged_pr("done")
+        (self.repo / "done.txt").write_text("changed on main since\n", encoding="utf-8")
+        sh(self.repo, "commit", "--quiet", "-am", "main moves on")
+        sh(self.repo, "push", "--quiet", "origin", "main")
+        with mock.patch.object(branch_inventory, "pr_rows", return_value=rows):
+            self.assertEqual(branch_inventory.classify(self.repo, "done", True)[0], "merged")
+            sh(self.repo, "checkout", "--quiet", "done")
+            (self.repo / "later.txt").write_text("added after the merge\n", encoding="utf-8")
+            sh(self.repo, "add", ".")
+            sh(self.repo, "commit", "--quiet", "-m", "after the merge")
+            sh(self.repo, "checkout", "--quiet", "main")
+            self.assertNotIn(branch_inventory.classify(self.repo, "done", True)[0], purge.REMOVABLE)
+
+    def test_undecided_branches_are_written_for_review(self) -> None:
+        self.unmerged_branch("wip")
+        self.unmerged_branch("legacy/keep")
+        review = Path(self.temporary.name) / "review.tsv"
+        self.run_purge("--review-file", str(review))
+        rows = [line.split("\t") for line in review.read_text(encoding="utf-8").splitlines()[1:]]
+        self.assertEqual([(row[1], row[2], row[4]) for row in rows], [("local", "wip", "needs-pr")])
+
+
 class PortfolioPurgeManifestTests(unittest.TestCase):
     """The scheduled job must point at real files and survive launchd's PATH."""
 
@@ -379,11 +412,10 @@ class PortfolioPurgeManifestTests(unittest.TestCase):
         self.assertIn("/opt/homebrew/bin", path)
         self.assertLess(path.index("/opt/homebrew/bin"), path.index("/usr/bin"))
 
-    def test_wider_scopes_are_not_enabled_by_default(self) -> None:
-        for table in (self.job["environment"], self.job["launchd"]["environment"]):
-            self.assertNotIn("PORTFOLIO_PURGE_REMOTE_BRANCHES", table)
-            self.assertNotIn("PORTFOLIO_PURGE_IMAGES", table)
-
+    def test_image_pruning_is_not_enabled_by_default(self) -> None:
+        script = (self.REPO_ROOT / "scripts" / "portfolio-purge.sh").read_text(encoding="utf-8")
+        self.assertIn("PORTFOLIO_PURGE_IMAGES:-0", script)
+        self.assertIn("PORTFOLIO_PURGE_REMOTE_BRANCHES:-1", script)
 
 if __name__ == "__main__":
     unittest.main()

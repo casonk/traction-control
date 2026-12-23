@@ -12,11 +12,11 @@
 # removes builds up wherever development happens, which is a workstation, and
 # workstations are not necessarily enrolled in the agent tiers.
 #
-# Scope is local-only by default. Deleting merged branches on origin and
-# pruning dangling podman layers are opt-in, because each reaches past this
-# checkout; enable them by adding to [jobs.environment]:
-#   PORTFOLIO_PURGE_REMOTE_BRANCHES = "1"
+# Local branches and branches on origin are both cleaned; set
+# PORTFOLIO_PURGE_REMOTE_BRANCHES = "0" to leave origin alone. Pruning dangling
+# podman layers is opt-in, by adding to [jobs.environment]:
 #   PORTFOLIO_PURGE_IMAGES = "1"
+# What the purge cannot settle goes to branch-review-agentic.
 #
 # Backup branches are the one place this job deletes unmerged content. A branch
 # under legacy/ is a safety copy taken before a resync; it has diverged from

@@ -54,7 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from branch_inventory import classify, discover_repos, git  # noqa: E402
+from branch_inventory import classify, discover_repos, git, origin_slug  # noqa: E402
 
 # Categories from branch_inventory that are safe to delete without a human.
 REMOVABLE = frozenset({"merged", "redundant"})
@@ -77,12 +77,15 @@ class Report:
     # Things this tool will not act on but a person should look at. Printed on
     # every run, not only with --verbose, because nothing else will raise them.
     attention: list[str] = field(default_factory=list)
+    # Branches only a judgement can settle: (repo, kind, branch, sha, category, detail).
+    review: list[tuple[str, str, str, str, str, str]] = field(default_factory=list)
 
     def merge(self, other: Report) -> None:
         self.removed += other.removed
         self.kept += other.kept
         self.errors += other.errors
         self.attention += other.attention
+        self.review += other.review
 
 
 def list_worktrees(repo: Path) -> list[Worktree]:
@@ -387,6 +390,9 @@ def purge_branches(
                 elif is_backup:
                     note = "; backup of unknown age"
                 report.kept.append(f"{label} ({category}: {detail}{note})")
+                if not is_backup:
+                    _, sha = git(repo, "rev-parse", branch)
+                    report.review.append((str(repo), "local", branch, sha, category, detail))
                 continue
             why = f"expired backup, {age:.0f} days old, was {category}"
         if apply:
@@ -401,52 +407,45 @@ def purge_branches(
     return report
 
 
-def remote_pr_state(repo: Path, branch: str) -> str | None:
-    proc = subprocess.run(
-        ["gh", "pr", "list", "--head", branch, "--state", "all", "--json", "state"],
-        cwd=repo,
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return None
-    try:
-        states = {row.get("state", "").upper() for row in json.loads(proc.stdout)}
-    except json.JSONDecodeError:
-        return None
-    for want in ("OPEN", "MERGED", "CLOSED"):
-        if want in states:
-            return want.lower()
-    return None
+PROTECTED_REMOTE = frozenset({"main", "master", "gh-pages", "HEAD"})
+
+
+def is_pr_base(repo: Path, branch: str) -> bool:
+    """True when an open PR targets ``branch``, or GitHub cannot say."""
+    args = ["gh", "pr", "list", "--base", branch, "--state", "open", "--json", "number"]
+    slug = origin_slug(repo)
+    if slug:
+        args += ["-R", slug]
+    proc = subprocess.run(args, cwd=repo, capture_output=True, text=True)
+    return proc.returncode != 0 or proc.stdout.strip() not in ("", "[]")
 
 
 def purge_remote_branches(repo: Path, *, apply: bool, use_gh: bool) -> Report:
-    """Delete remote branches that are merged or carry nothing main lacks."""
+    """Delete branches on origin whose content is provably in ``origin/main``."""
     report = Report()
-    _, out = git(
-        repo, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/"
-    )
-    for ref in out.splitlines():
-        branch = ref.removeprefix("origin/")
-        if ref in {"origin", "origin/HEAD", "origin/main"} or not branch:
+    _, out = git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/origin/")
+    for line in out.splitlines():
+        ref, sha = line.split()
+        branch = ref.removeprefix("refs/remotes/origin/")
+        if branch in PROTECTED_REMOTE:
             continue
         label = f"{repo.name}: remote branch {branch}"
-        _, ahead = git(repo, "rev-list", "--count", f"origin/main..{ref}")
-        state = remote_pr_state(repo, branch) if use_gh else None
-        # An open PR wins over everything: the branch is live review state.
-        if state == "open":
-            report.kept.append(f"{label} (open PR)")
-            continue
-        if ahead != "0" and state != "merged":
-            report.kept.append(f"{label} (ahead={ahead}, pr={state or 'none'})")
+        category, detail = classify(repo, f"origin/{branch}", use_gh)
+        if category in REMOVABLE and use_gh and is_pr_base(repo, branch):
+            category, detail = "open-pr", "an open PR targets it"
+        if category not in REMOVABLE:
+            report.kept.append(f"{label} ({category}: {detail})")
+            report.review.append((str(repo), "remote", branch, sha, category, detail))
             continue
         if apply:
-            rc, msg = run(repo, "push", "origin", "--delete", branch)
+            # The lease refuses the delete if the branch moved since it was judged.
+            rc, msg = run(
+                repo, "push", f"--force-with-lease=refs/heads/{branch}:{sha}", "origin", f":refs/heads/{branch}"
+            )
             if rc != 0:
                 report.errors.append(f"{label}: {msg}")
                 continue
-        why = "merged PR" if state == "merged" else "nothing main lacks"
-        report.removed.append(f"{label} ({why})")
+        report.removed.append(f"{label} ({category}: {detail})")
     return report
 
 
@@ -533,6 +532,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--images", action="store_true", help="Also prune dangling podman layers."
     )
     parser.add_argument(
+        "--review-file",
+        type=Path,
+        help="Write the branches that need a judgement to this TSV file.",
+    )
+    parser.add_argument(
         "--verbose", action="store_true", help="List what was kept, and why."
     )
     return parser
@@ -596,6 +600,17 @@ def main(argv: list[str] | None = None) -> int:
             total.merge(
                 purge_remote_branches(repo, apply=args.apply, use_gh=use_gh)
             )
+
+    if args.review_file:
+        undecided = {"needs-pr", "diverged", "closed-pr"}
+        rows = ["repo\tkind\tbranch\tsha\tcategory\tdetail"]
+        rows += [
+            "\t".join(row)
+            for row in total.review
+            # Backups are kept on purpose, so they are nobody's to settle.
+            if row[4] in undecided and not row[2].startswith(backup_prefixes) and "backup" not in row[2]
+        ]
+        args.review_file.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     if args.images:
         total.merge(purge_images(apply=args.apply))
