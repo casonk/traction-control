@@ -2621,3 +2621,8 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   from dispatch through the canonical read model, keep response time as a diagnostic sub-measure, and require a unique
   per-sample nonce so the previous state cannot satisfy the wait. Repeated probes belong on isolated synthetic state;
   owner data, irreversible actions, and external side effects are outside the benchmark target.
+
+### 2026-12-23 — Unattended follow-ups must outlive the pull request they follow
+
+- Pull requests here often merge within minutes, so a job that acts only on open ones silently does nothing. Give it a path for merged ones, and do not spend a retry on a run that would only defer.
+- In a fork checkout `gh pr create` and `gh pr list` can resolve to the upstream project. Automation names the repository with `-R`, and a failed step is retried rather than recorded once.
