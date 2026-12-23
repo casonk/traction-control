@@ -30,9 +30,6 @@ with a `README.md` pointing back here. The item names its id as
 - [ ] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
   session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
 
-- [ ] [manual:2026-12-23] **Plan CI artifact uploads.** Decide which repositories publish which artifacts, their retention and
-  the storage cost for private repositories, and what must never be uploaded (local config, personal data, anything
-  public readers should not get). Build it on the change triggers above so unchanged code uploads nothing.
 - [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
   `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
   Have it land its findings through a branch and pull request.
@@ -343,6 +340,10 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Done
 
+- [x] [manual:2026-12-23] **Plan CI artifact uploads.** Decided: repositories that build a Python package upload the
+  wheel and sdist, and nothing else, through `casonk/.github` `python-build.yml`, only when the packaged files changed,
+  kept 14 days. Each is under 0.5 MB, so private-repository storage is small. Script, documentation and vault
+  repositories upload nothing. Never add local configuration, personal data or generated data to an artifact.
 - [x] [manual:2026-12-23] **Roll out CI change triggers to every repository.** `casonk/.github` provides
   `change-detection.yml`; repositories with test or install jobs use it, and those with only short lint or validation
   jobs were left unfiltered, this one included.
