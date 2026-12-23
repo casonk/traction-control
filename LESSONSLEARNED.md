@@ -2629,3 +2629,9 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
 - Pull requests here often merge within minutes, so a job that acts only on open ones silently does nothing. Give it a path for merged ones, and do not spend a retry on a run that would only defer.
 - In a fork checkout `gh pr create` and `gh pr list` can resolve to the upstream project. Automation names the repository with `-R`, and a failed step is retried rather than recorded once.
 - An unattended job that skips its whole run and exits 0 looks healthy for months. Narrow a skip to what is actually unsafe (the dirty repository, not the portfolio), and check that a job's last real run is recent, not only its last exit status.
+
+### 2026-12-23 — What the launchd runner imports must load on Apple's Python
+
+- `run_traction_control_job.sh` runs `/usr/bin/python3`, which on macOS is older than the tests' interpreter and has no
+  `tomllib`. A new import there, or in anything it imports, needs a guard: a fail-open inside the program cannot catch a
+  failed module-level import.
