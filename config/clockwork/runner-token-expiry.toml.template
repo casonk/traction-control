@@ -1,0 +1,28 @@
+# Clockwork manifest: warn before the self-hosted runner access token expires.
+#
+#   bash scripts/install_runner_token_expiry.sh
+#
+# Alert targets come from the environment files (see scripts/owner_alert.py).
+
+[[jobs]]
+name = "runner-token-expiry"
+description = "Warn before the self-hosted runner access token expires"
+scope = "user"
+service_type = "oneshot"
+working_directory = "__REPO_ROOT__"
+exec_start = "/usr/bin/python3 __REPO_ROOT__/scripts/runner_token_expiry.py"
+environment_files = ["-%h/.config/traction-control/job-guard-notify.env", "-%h/.config/traction-control/runner-token-expiry.env"]
+standard_output = "journal"
+standard_error = "journal"
+timer_description = "Daily: check the runner access token's expiry date"
+
+[jobs.timer]
+kind = "calendar"
+on_calendar = "*-*-* 08:40:00"
+persistent = true
+randomized_delay_sec = "600"
+
+[jobs.cron]
+expression = "40 8 * * *"
+command = "/usr/bin/python3 __REPO_ROOT__/scripts/runner_token_expiry.py"
+comments = ["Auto-generated from systemd timer: daily"]

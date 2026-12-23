@@ -110,6 +110,7 @@ config/local-state.local.toml
 config/resource-limits/*.local.*
 config/clockwork/azure-runner-power.toml
 config/clockwork/runner-failover.toml
+config/clockwork/runner-token-expiry.toml
 
 # Repo mail: machine-local drop folders and archive location, and this repository's own mailboxes.
 config/repo-mail.local.toml

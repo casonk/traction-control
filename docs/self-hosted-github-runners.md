@@ -213,6 +213,11 @@ broader temporary token remains installed. Do not revoke a general-purpose
 local GitHub CLI token; revoke only a dedicated PAT after replacement is
 verified or when tearing down the pilot.
 
+`scripts/runner_token_expiry.py` checks the token daily and alerts when it has 14 days left or GitHub rejects it
+(`RUNNER_TOKEN_NOTIFY_*` targets, else the job guard's). It reads the token the local scale sets use from their
+`runner-auth-*` Secrets, so it keeps working after the file is removed. Install it with
+`bash scripts/install_runner_token_expiry.sh`.
+
 Copy `config/github-runners/scale-set-values.yaml.template` to an ignored,
 owner-only values file on the VM. Set its repository URL to the pilot repository
 and `runnerScaleSetName` to `dotfiles-pilot`, matching the workflow's

@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Add a daily runner access token expiry check (`scripts/runner_token_expiry.py`) that alerts 14 days ahead and
+  when GitHub rejects the token. Install with `scripts/install_runner_token_expiry.sh`.
 - Runner failover no longer moves a repository to a pool that cannot take work, returns one stranded there to
   hosted, and alerts when no pool works (`scripts/owner_alert.py`). Re-run `scripts/install_runner_failover.sh`
   for the alert targets.

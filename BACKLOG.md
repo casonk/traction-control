@@ -21,6 +21,7 @@ with a `README.md` pointing back here. The item names its id as
   file in `docs/self-hosted-github-runners.md`, then an agent can update the runner secrets and resume the listeners.
   **Requires human:** creating the token on GitHub.
 
+- [ ] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [ ] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
   reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
   alert with time to spare.
@@ -335,6 +336,12 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
+  reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
+  alert with time to spare.
+  Done 2026-12-23: `scripts/runner_token_expiry.py` with a daily timer template; install it with
+  `scripts/install_runner_token_expiry.sh`.
 
 - [x] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
   local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
