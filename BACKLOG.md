@@ -257,6 +257,9 @@ with a `README.md` pointing back here. The item names its id as
   jobs with a wrapper that runs the same `check` before the real command and
   reschedules itself, plus macOS readings for temperature and load. Until then
   scheduled jobs on the Mac run unguarded and without a time limit.
+  Done in code 2026-12-23: the launchd runner applies the guard's classes, one-heavy-job lock and time limits, and
+  reads macOS thermal throttling.
+  **Requires human:** run a LaunchAgent on the Mac and confirm a deferral, the time limit and the `pmset` reading.
 - [ ] [manual:2026-10-11] **Investigate workstation process crashes under load** — On
   2026-10-11 the Fedora desktop logged 25 core dumps in one day (`python3.14`, the
   VS Code server `node`, and `rg`) while the load average sat near 26 during the

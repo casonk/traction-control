@@ -130,8 +130,11 @@ route stays skipped until its bot token exists.
 
 ## Limits
 
-- Linux with a systemd user instance only. launchd has no equivalent of
-  `ExecCondition`, so macOS jobs are not covered.
+- `install` covers Linux systemd user units. On macOS the launchd runner
+  (`scripts/run_traction_control_job.py`) applies the same classes and limits itself: a deferred interval job stays
+  due until the next poll, a calendar job waits and looks again, heavy jobs share one lock, and a job past its time
+  limit is stopped. macOS offers no temperature, so heat is read as thermal throttling (`pmset -g therm`, which
+  reports nothing on Apple silicon). Only jobs run through that runner are covered, and it has not been tried on a Mac.
 - GPU temperature is read through `nvidia-smi` when present.
 - "Another heavy job is running" is a check, not a lock: two jobs released in
   the same instant are ordered deterministically, but a job started by hand is

@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- launchd jobs now get the job guard: deferral when the Mac is busy or thermally throttled, one heavy job at a
+  time, and a time limit (untested on a real Mac).
 - The daily audit now reports a `repository.toml` with no topics and a local code of conduct that is not the
   Contributor Covenant 3.0 (`scripts/check_community_standards.py`).
 - CI discovery now scans edited checkouts, tells a run that never got a runner from a failing job, and a default

@@ -9,14 +9,18 @@ import json
 import os
 import random
 import re
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import job_guard  # noqa: E402
 
 STATE_SCHEMA = 1
 MAX_STATE_BYTES = 64 * 1024
@@ -341,6 +345,80 @@ def _wait_for_network(host: str, timeout_seconds: int) -> None:
         time.sleep(min(5, remaining))
 
 
+def seconds(timeout: str | None) -> int | None:
+    """A job-guard time limit ("90s", "30min", "3h", "none") in seconds."""
+    match = re.fullmatch(r"(\d+)\s*(s|min|h)", timeout or "")
+    return int(match.group(1)) * {"s": 1, "min": 60, "h": 3600}[match.group(2)] if match else None
+
+
+def admit(
+    job: str,
+    *,
+    config: job_guard.Config,
+    state_dir: Path,
+    wait: bool,
+    readings: Callable[[], job_guard.Readings] = job_guard.read_readings,
+    sleep: Callable[[float], None] = time.sleep,
+) -> IO[str] | None:
+    """The job guard for launchd: an open ticket when the job may start, else None.
+
+    A heavy job's ticket holds a lock until it is closed, so heavy jobs run one at a time. With ``wait`` the job
+    sleeps and looks again, as often as the guard would retry a systemd unit.
+    """
+    policy = config.policy(job)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    for attempt in range(config.limits.max_deferrals + 1):
+        ticket = (state_dir / ("heavy.lock" if policy.job_class == "heavy" else "light.lock")).open("a")
+        ok, reason = job_guard.decide(policy, readings(), config.limits)
+        if ok and policy.job_class == "heavy":
+            try:
+                fcntl.flock(ticket, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                ok, reason = False, "another heavy job is running"
+        if ok:
+            return ticket
+        ticket.close()
+        print(f"{job}: deferred ({reason})", file=sys.stderr)
+        if not wait or attempt == config.limits.max_deferrals:
+            break
+        sleep(config.limits.retry_minutes * 60)
+    return None
+
+
+def run_limited(command: Sequence[str], limit: float | None) -> int:
+    """Run ``command``; past ``limit`` seconds stop it and everything it started, and return 124."""
+    with subprocess.Popen(command, start_new_session=True) as process:
+        try:
+            return process.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            print(f"error: stopped after the {limit:.0f}s time limit", file=sys.stderr)
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                pass
+            return 124
+        finally:
+            if process.poll() is None:
+                os.killpg(process.pid, signal.SIGKILL)
+
+
+def _run_guarded(job: str, command: Sequence[str], *, wait: bool) -> int | None:
+    """Run under the macOS job guard; None when the job is deferred."""
+    try:
+        config = job_guard.load_config(job_guard.DEFAULT_CONFIG)
+        ticket = admit(job, config=config, state_dir=job_guard.DEFAULT_STATE_DIR, wait=wait)
+        limit = seconds(config.policy(job).timeout)
+    except (job_guard.GuardError, OSError) as exc:
+        # Fail open, as the systemd check does.
+        print(f"error: job guard could not run, starting unguarded: {exc}", file=sys.stderr)
+        return subprocess.run(command, check=False).returncode
+    if ticket is None:
+        return None
+    with ticket:
+        return run_limited(command, limit)
+
+
 def run(argv: Sequence[str]) -> int:
     args, command = parse_args(argv)
     lock_fd: int | None = None
@@ -361,8 +439,14 @@ def run(argv: Sequence[str]) -> int:
             time.sleep(random.SystemRandom().randrange(args.jitter_seconds + 1))
         if args.network_host:
             _wait_for_network(args.network_host, args.network_wait_seconds)
-        completed = subprocess.run(command, check=False)
-        if completed.returncode == 0 and state_path is not None:
+        if sys.platform == "darwin":
+            # A deferred interval job stays due and is looked at again at the next poll.
+            returncode = _run_guarded(args.job, command, wait=state_path is None)
+            if returncode is None:
+                return 0
+        else:  # systemd units are guarded by their ExecCondition= drop-in
+            returncode = subprocess.run(command, check=False).returncode
+        if returncode == 0 and state_path is not None:
             assert args.interval_seconds is not None
             _record_success(
                 state_path,
@@ -370,7 +454,7 @@ def run(argv: Sequence[str]) -> int:
                 success_epoch=int(time.time()),
                 interval_seconds=args.interval_seconds,
             )
-        return completed.returncode
+        return returncode
     finally:
         if lock_fd is not None:
             os.close(lock_fd)
