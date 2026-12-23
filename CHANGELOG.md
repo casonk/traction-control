@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The bug sweep lands its `BACKLOG.md` findings through a branch and pull request instead of leaving checkouts
+  dirty.
 - Scheduled agent jobs record whether each run did real work; a job deferred or skipped for 7 days is reported
   by the job-guard notifier. The Codecov repair no longer waits for an idle control-plane checkout, and a new
   worktree no longer counts as busy.

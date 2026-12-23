@@ -30,9 +30,6 @@ with a `README.md` pointing back here. The item names its id as
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
   output is landed rather than left uncommitted.
 
-- [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
-  `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
-  Have it land its findings through a branch and pull request.
 - [ ] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
   repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
   persists, and tell a hosted-runner assignment failure apart from a test failure.
@@ -332,6 +329,12 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
+  `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
+  Have it land its findings through a branch and pull request.
+  Done 2026-12-23: `scripts/land_backlog_findings.py` puts the findings on a branch with a pull request after
+  each sweep and restores the checkout.
 
 - [x] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
   also covers a skipped run, which hid six months of skipped template consolidation.

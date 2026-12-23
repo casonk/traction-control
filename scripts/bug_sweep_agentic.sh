@@ -380,9 +380,23 @@ agentic_run_with_fallback "${AGENT_OUTPUT_FILE}" "${PROVIDER_REQUESTED}" "${MODE
 cat "${AGENT_OUTPUT_FILE}" >> "${LOG_FILE}"
 ln -sf "${AGENT_OUTPUT_FILE}" "${LATEST_OUTPUT_LINK}"
 
+# Findings left uncommitted would make the next jobs skip these checkouts. With
+# --force the candidates may hold the owner's own edits, so nothing is landed.
+LAND_STATUS=0
+if (( FORCE == 0 )); then
+  python3 "${REPO_ROOT}/scripts/land_backlog_findings.py" \
+    --root "${PORTFOLIO_ROOT}" --candidates "${CANDIDATE_FILE}" 2>&1 | tee -a "${LOG_FILE}" \
+    || LAND_STATUS=$?
+fi
+
 if (( AGENT_STATUS != 0 )); then
   log "agent exit status: ${AGENT_STATUS}"
   exit "${AGENT_STATUS}"
 fi
 
 log "agent exit status: 0"
+
+if (( LAND_STATUS != 0 )); then
+  log "some findings could not be landed and are still uncommitted"
+  exit "${LAND_STATUS}"
+fi

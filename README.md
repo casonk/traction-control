@@ -671,6 +671,9 @@ source edits remain exceptional. Every confirmed finding is nevertheless
 deduplicated into the affected repository's canonical `BACKLOG.md` as a
 `[bug-sweep:YYYY-MM-DD]` pending or completed item. A custom prompt must retain
 the versioned backlog-capture contract marker or the wrapper refuses to run.
+After the agent, `scripts/land_backlog_findings.py` puts each checkout's
+uncommitted `BACKLOG.md` on a `docs/bug-sweep-*` branch, opens a pull request
+and restores the checkout; if that fails the edit stays and the run fails.
 
 To install the user-level systemd timer through `clockwork`, use:
 
