@@ -2635,3 +2635,10 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
 - `run_traction_control_job.sh` runs `/usr/bin/python3`, which on macOS is older than the tests' interpreter and has no
   `tomllib`. A new import there, or in anything it imports, needs a guard: a fail-open inside the program cannot catch a
   failed module-level import.
+
+### 2026-12-23 — A test or unit file must not assume the host it lands on
+
+- A test that loads a tmux configuration on the default socket rewrites the options of the user's live server. Tests
+  start their own server with a private socket (`tmux -L <name>`) and stop it afterwards.
+- A manifest that writes `%h/git/...` installs a unit that cannot start on a host whose checkouts live elsewhere, and
+  `systemctl enable` still succeeds. After installing a unit, run it once and read its result.

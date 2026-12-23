@@ -263,8 +263,8 @@ lives in `./util-repos/wiring-harness` (`docs/pin-gate.md`); this is the portfol
   PIN is refused while either holds. New locks, PIN changes and rotation notices are sent through `shock-relay` on every
   channel, never carrying a PIN.
 - **PINs rotate.** A PIN expires 180 days after its last change, warns for the last 30 days, and past the limit the old
-  PIN only leads to the change page. Weak PINs (repeats, straight runs) are always refused. Reusing the current PIN is
-  allowed for now and is to be switched off once the placeholder PINs are replaced; do not rely on it.
+  PIN only leads to the change page. Weak PINs (repeats, straight runs) are always refused, and so is renewing a PIN with
+  itself unless the gate is run with `WH_PIN_ALLOW_REUSE=yes`.
 - **Change PINs through the keypad's Change PIN page**, not by editing the vault, so the rotation clock restarts and
   other devices are signed out. Rotation, lockout and cookie state are local, owner-only files.
 - **Registry edits** for a locally defined site go inside its existing entry; a second block with the same name
