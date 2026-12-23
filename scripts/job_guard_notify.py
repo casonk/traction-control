@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import agent_runs  # noqa: E402
+import ci_red  # noqa: E402
 import job_guard as guard  # noqa: E402
 
 CHANNELS = ("signal", "telegram", "gmail")
@@ -223,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     print("\n".join(report))
     if not args.dry_run:
-        for line in agent_runs.report():
+        for line in [*agent_runs.report(), *ci_red.report()]:
             print(line)
     return code
 

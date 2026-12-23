@@ -30,10 +30,6 @@ with a `README.md` pointing back here. The item names its id as
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
   output is landed rather than left uncommitted.
 
-- [ ] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
-  repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
-  persists, and tell a hosted-runner assignment failure apart from a test failure.
-
 
 - [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. A full run was watched on 2026-11-30, and the images it held for uncommitted source were redeployed from committed code and refreshed. Left: check the first unattended runs; raise the memory limit if a large rebuild stalls (that run reached the 4 GiB ceiling without a kill); cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
 
@@ -329,6 +325,12 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
+  repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
+  persists, and tell a hosted-runner assignment failure apart from a test failure.
+  Done 2026-12-23: discovery scans edited checkouts too, records runs that never got a runner as `no_runner`,
+  and a branch red for 3 days is reported.
 
 - [x] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
   `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.

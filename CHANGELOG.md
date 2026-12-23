@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- CI discovery now scans edited checkouts, tells a run that never got a runner from a failing job, and a default
+  branch red for 3 days is reported by the job-guard notifier.
 - The bug sweep lands its `BACKLOG.md` findings through a branch and pull request instead of leaving checkouts
   dirty.
 - Scheduled agent jobs record whether each run did real work; a job deferred or skipped for 7 days is reported

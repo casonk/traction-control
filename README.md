@@ -707,6 +707,9 @@ This writes the current inventory and candidate TSV files under
 `~/.local/share/ci-repair-agentic/` and exits before launching any repair
 agent. It is the preferred first step when separating GitHub Actions discovery
 from broad multi-repo write authority.
+Discovery looks at every checkout, edited or not. A repository red for 3 days
+is reported by `job-guard-notify` (`scripts/ci_red.py`), and a run where no
+failed job ran a step is recorded as `no_runner`, not as a repair candidate.
 
 To render and install the discovery-only timer through `clockwork`, use:
 
