@@ -11,7 +11,11 @@ A repository counts as *stuck* when one of its workflow runs has been queued for
 (no runner picked it up) or when a recent run was refused at once, which is how an exhausted Actions
 allowance or a payment problem shows up (``startup_failure``, or a failure within ``--refused-seconds``).
 The pool it was stuck on is marked unhealthy for ``--cooldown-minutes`` so the next repository skips it
-instead of waiting through it too. Azure is only used for a repository that has a recorded scale set
+instead of waiting through it too. A fallback pool is also checked before anything is moved to it: the local pool
+needs a ready ARC controller and a running listener for the repository's scale set, and the Azure VM must be one
+``az`` can describe (deallocated is fine, the power timer starts it). A repository stuck on a pool that fails that
+check, with no healthy pool after it, goes back to hosted. Whenever no pool works the owner is alerted, at most once
+a day (``RUNNER_FAILOVER_NOTIFY_*`` targets, else the job guard's). Azure is only used for a repository that has a recorded scale set
 (``runner_pool.py enroll azure``); the local K3s scale set is the last resort.
 
 Failover only manages repositories it moved itself, and repositories still on hosted. A pool you chose by hand
@@ -42,7 +46,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import azure_runner_power as azure_power  # noqa: E402
+import owner_alert  # noqa: E402
 import runner_pool as pool  # noqa: E402
+from arc_listener_backoff import CONTROLLER, NAMESPACE  # noqa: E402
 
 CHAIN = (pool.HOSTED, "azure", "local")
 STATE_NAME = "failover.json"
@@ -53,6 +60,7 @@ REFUSED_WINDOW_MINUTES = 30
 REQUEUE_GIVE_UP_HOURS = 24
 POLL_TRIES = 6  # how long one tick waits for cancellations to finish
 POLL_SECONDS = 5
+ALERT_REPEAT_HOURS = 24
 RUN_FIELDS = "databaseId,status,conclusion,event,createdAt,startedAt,updatedAt,attempt"
 Runner = pool.Runner
 
@@ -164,14 +172,71 @@ def is_unhealthy(state: dict, name: str, now: datetime) -> bool:
     return bool(until) and parse_time(until) > now
 
 
-def next_pool(slug: str, current: str, state: dict, now: datetime, enrolled_azure: set[str]) -> str | None:
-    """The next healthy pool after *current* in the chain, or None when none is left."""
+def kubectl_json(arguments: list[str], runner: Runner) -> dict:
+    result = runner(["kubectl", "-n", NAMESPACE, *arguments, "-o", "json"])
+    if result.returncode != 0:
+        raise RuntimeError((result.stderr or result.stdout).strip()[:120])
+    return json.loads(result.stdout)
+
+
+def pool_problem(name: str, slug: str, runner: Runner) -> str | None:
+    """Why pool *name* cannot take *slug*'s work now; None when it can, or when the tool to ask is missing."""
+    try:
+        if name == "local":
+            controller = kubectl_json(["get", f"deploy/{CONTROLLER}"], runner)
+            if not controller.get("status", {}).get("readyReplicas"):
+                return "the ARC controller has no ready replica"
+            scale_set = pool.scale_set_name(name, slug)
+            pods = kubectl_json(["get", "pods", "-l", f"actions.github.com/scale-set-name={scale_set}"], runner)
+            listening = any(
+                item.get("status", {}).get("phase") == "Running"
+                and all(c.get("ready") for c in item["status"].get("containerStatuses", []))
+                for item in pods.get("items", [])
+            )
+            return None if listening else f"no listener is running for {scale_set}"
+        if name == "azure":
+            group = os.environ.get("AZURE_RUNNER_GROUP", azure_power.DEFAULT_GROUP)
+            vm = os.environ.get("AZURE_RUNNER_VM", azure_power.DEFAULT_VM)
+            if azure_power.vm_state(group, vm, runner) == "unknown":
+                return "the Azure VM state cannot be read"
+    except FileNotFoundError:
+        return None
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+        return f"the pool cannot be asked: {exc}"
+    return None
+
+
+def next_pool(
+    slug: str, current: str, state: dict, now: datetime, enrolled_azure: set[str], runner: Runner, lines: list[str]
+) -> str | None:
+    """The next pool after *current* in the chain that can take work, or None when none is left."""
     for name in CHAIN[CHAIN.index(current) + 1 :]:
         if name == "azure" and slug not in enrolled_azure:
             continue
-        if not is_unhealthy(state, name, now):
+        if is_unhealthy(state, name, now):
+            continue
+        problem = pool_problem(name, slug, runner)
+        if problem is None:
             return name
+        lines.append(f"{pool.short_name(slug)}: not using {name}: {problem}")
     return None
+
+
+def alert_stranded(state: dict, stranded: Sequence[str], now: datetime, cooldown: timedelta, lines: list[str]) -> None:
+    """Tell the owner that repositories have no working pool; again only after ALERT_REPEAT_HOURS."""
+    if not stranded:
+        seen = state.get("stranded_seen")
+        if seen and now - parse_time(seen) >= cooldown:  # over for long enough that the next one is news
+            state.pop("stranded_seen", None)
+            state.pop("alerted", None)
+        return
+    state["stranded_seen"] = now.isoformat(timespec="seconds")
+    sent = state.get("alerted")
+    if sent and now - parse_time(sent) < timedelta(hours=ALERT_REPEAT_HOURS):
+        return
+    body = "No runner pool can take the work of:\n" + "\n".join(stranded)
+    if owner_alert.send("CI runners: no working pool", body, prefix="RUNNER_FAILOVER_NOTIFY", log=lines.append):
+        state["alerted"] = state["stranded_seen"]
 
 
 # --- actions -----------------------------------------------------------------
@@ -268,6 +333,7 @@ def tick(
     state = load_state(args.state_dir)
     enrolled_azure = pool.load_enrolled(args.state_dir, "azure")
     lines: list[str] = []
+    stranded: list[str] = []
     cooldown = timedelta(minutes=args.cooldown_minutes)
 
     def save() -> None:
@@ -355,15 +421,21 @@ def tick(
 
         if report.stuck:
             state["unhealthy"][current] = (now + cooldown).isoformat(timespec="seconds")
-            target = next_pool(slug, current, state, now, enrolled_azure)
-            if target is None:
-                lines.append(f"{name}: stuck on {current} and no healthy pool is left")
-                return
+            target = next_pool(slug, current, state, now, enrolled_azure, runner, lines)
             reason = (
                 f"{len(report.queued)} run(s) queued over {args.stuck_minutes} min, "
                 f"{len(report.refused)} refused"
             )
             rerun = {run_id: report.attempts[run_id] for run_id in [*report.waiting, *report.refused]}
+            if target is None:
+                stranded.append(f"{name}: stuck on {current}")
+                lines.append(f"{name}: stuck on {current} and no healthy pool is left")
+                problem = pool_problem(current, slug, runner) if managed else None
+                if problem is None or is_unhealthy(state, pool.HOSTED, now):
+                    return
+                # Waiting on a pool that cannot take work would keep the repository there for good.
+                target = pool.HOSTED
+                reason += f"; {problem}"
             act(slug, current, target, f"{current} {reason}", rerun)
         elif managed and not report.busy:
             since = parse_time(entry["since"])
@@ -377,6 +449,8 @@ def tick(
         except subprocess.TimeoutExpired:
             lines.append(f"error: {pool.short_name(slug)}: gh timed out")
 
+    if not args.dry_run:
+        alert_stranded(state, stranded, now, cooldown, lines)
     forget_old_requeues(state, now)
     save()
     return lines

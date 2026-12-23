@@ -24,9 +24,6 @@ with a `README.md` pointing back here. The item names its id as
 - [ ] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
   reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
   alert with time to spare.
-- [ ] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
-  local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
-  returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
 
 - [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
@@ -338,6 +335,12 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
+  local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
+  returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
+  Done 2026-12-23: the local controller and listener and the Azure VM are checked before a move, a repository
+  stranded on a broken pool returns to hosted, and an alert goes out when no pool works.
 
 - [x] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
   cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still

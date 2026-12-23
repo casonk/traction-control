@@ -4,6 +4,9 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Runner failover no longer moves a repository to a pool that cannot take work, returns one stranded there to
+  hosted, and alerts when no pool works (`scripts/owner_alert.py`). Re-run `scripts/install_runner_failover.sh`
+  for the alert targets.
 - Dataset backups no longer report success when a directory cannot be listed or a file cannot be read: both
   engines fail the run, and a partial copy never replaces a complete one.
 - K3s image refresh retries `verify.sh` for about a minute after a rollout before rolling back: a service can

@@ -363,6 +363,12 @@ hosted  ->  azure  ->  local        (azure only for a repository with a recorded
 - A stuck repository moves one step down, its stuck, refused and other queued runs are re-run on the new pool, and the pool it was
   stuck on is skipped by every repository for `--cooldown-minutes` (120) so each one does not have to wait through it.
   If the re-run is stuck too, the next tick moves it again; with nothing healthy left it stays and says so.
+- A fallback pool is checked before anything moves to it: `local` needs a ready ARC controller and a running listener
+  for the repository's scale set (`kubectl`), and the Azure VM must be one `az` can describe. A dead listener inside a
+  running Azure VM is not visible from here; a stuck run there still marks that pool for the cooldown. A repository
+  stuck on a pool that fails the check, with nothing after it, goes back to hosted.
+- When no pool works, one alert goes to the `RUNNER_FAILOVER_NOTIFY_*` targets (else the job guard's), repeated daily
+  while it lasts. Re-run `bash scripts/install_runner_failover.sh` once so the unit loads them.
 - After the cooldown, a moved repository goes back to hosted once it has nothing queued or running.
 - Only repositories on hosted, or ones failover moved itself, are managed: a pool you set by hand
   (`runner_pool.py set local`) and custom runners are never touched. State is `failover.json` next to the enrolment
