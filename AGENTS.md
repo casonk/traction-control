@@ -281,9 +281,10 @@ Reusable CI/CD workflows live in `casonk/.github` (locally `./util-repos/dot-git
 | Workflow | Call Path | Key Inputs |
 |---|---|---|
 | Python CI | `casonk/.github/.github/workflows/python-ci.yml@main` | `python-versions` (`auto`, `auto-edges` or a JSON list), `python-count`, `install-extra`, `run-pytest` |
+| Change detection | `casonk/.github/.github/workflows/change-detection.yml@main` | `rules` (`name=REGEX` or `name!=REGEX` per line); output `groups` |
 | Secret Scan | `casonk/.github/.github/workflows/secret-scan.yml@main` | `gitleaks-version` |
 | AI attribution | `casonk/.github/.github/workflows/attribution-check.yml@main` | `runs-on` |
-| Python Build | `casonk/.github/.github/workflows/python-build.yml@main` | none; pair with a caller-local PyPI upload job |
+| Python Build | `casonk/.github/.github/workflows/python-build.yml@main` | `runs-on`, `retention-days`; releases pair it with a caller-local PyPI upload job |
 | Shell CI | `casonk/.github/.github/workflows/shell-ci.yml@main` | `run-tests`, `test-script` |
 | Docs CI | `casonk/.github/.github/workflows/docs-ci.yml@main` | `ruby-version`, `build-command` |
 
@@ -299,11 +300,40 @@ on:
     branches: [main]
 
 jobs:
+  changes:
+    uses: casonk/.github/.github/workflows/change-detection.yml@main
+    with:
+      rules: |
+        tests!=(BACKLOG|CHANGELOG|LESSONSLEARNED)\.md
+        install!=[^/]*\.md|docs/.*|tests/.*
+        install=README\.md
+
   ci:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.groups).tests
     uses: casonk/.github/.github/workflows/python-ci.yml@main
     with:
       python-versions: auto   # newest three supported CPython releases; never hard-code a list
+
+  # Packages only: keep the wheel and sdist when the packaged files changed.
+  build:
+    needs: changes
+    if: fromJSON(needs.changes.outputs.groups).install
+    uses: casonk/.github/.github/workflows/python-build.yml@main
+    with:
+      retention-days: 14
 ```
+
+### Change Triggers
+
+A repository with test or install jobs runs them only when a change can affect them:
+
+- Gate with a job-level `if` on `change-detection.yml`, not a workflow `paths:` filter.
+- Never filter secret scanning or the AI attribution check.
+- Start from the rules above. Widen the tests rule to skip all Markdown and `docs/` only after confirming that no test
+  or check reads them.
+- A repository whose CI is one short lint or validation job needs no detection.
+- Upload only the built package, never local configuration, personal data or generated data.
 
 Python versions, base images and OS packages are kept current automatically; see [`docs/auto-upgrades.md`](docs/auto-upgrades.md) for the layers, rules and the drift checker (`scripts/check_ci_python_versions.py`).
 
