@@ -87,6 +87,7 @@ done
 candidate_count="$(awk -F '\t' 'NR > 1 && $1 == "candidate" {count++} END {print count + 0}' "${CANDIDATE_FILE}")"
 if (( candidate_count == 0 )); then
   printf 'info: no candidate repos found in %s\n' "${CANDIDATE_FILE}"
+  agentic_outcome done "nothing to do"
   exit 0
 fi
 

@@ -347,11 +347,13 @@ log "inventory summary: clean=${clean_count} pressure=${pressure_count} host_pre
 
 if (( pressure_count == 0 && host_pressure_count == 0 )); then
   log "no tachometer disk pressure detected; agent not launched"
+  agentic_outcome done "nothing to do"
   exit 0
 fi
 
 if (( candidate_count == 0 )); then
   log "disk pressure detected, but no clean repo met candidate selection thresholds"
+  agentic_outcome skipped "disk pressure, but no repository could be worked on"
   exit 0
 fi
 

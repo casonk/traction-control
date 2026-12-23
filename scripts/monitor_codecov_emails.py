@@ -490,22 +490,6 @@ def merged_candidates(
     return rows
 
 
-def repair_would_defer(runner: Runner = run_command) -> bool:
-    """True when the repair job would skip its run, which must not cost an attempt."""
-    result = runner(
-        [
-            "bash",
-            "-c",
-            'source "$1" && agentic_checkout_busy "$2"',
-            "busy-check",
-            str(SCRIPT_DIR / "lib" / "agentic_provider.sh"),
-            str(REPO_ROOT),
-        ],
-        None,
-    )
-    return result.returncode == 0
-
-
 def batch_due(config: MonitorConfig, last: str | None, now: datetime) -> bool:
     if not config.trigger_repair or config.dry_run or config.merged_limit <= 0:
         return False
@@ -616,11 +600,7 @@ def process(
 
     last_batch = state.get("last_merged_batch_at")
     # Wait for a run with no open pull request, so merged ones never delay it.
-    if (
-        not candidate_rows
-        and batch_due(config, last_batch, datetime.fromisoformat(now))
-        and not repair_would_defer(runner)
-    ):
+    if not candidate_rows and batch_due(config, last_batch, datetime.fromisoformat(now)):
         candidate_rows = merged_candidates(config, prs, now, runner, repo_index)
         if candidate_rows:
             last_batch = now

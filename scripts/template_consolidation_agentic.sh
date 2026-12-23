@@ -164,6 +164,7 @@ if (( FORCE == 0 )); then
   # The promotions land here, so dirty files here still stop the run.
   if [[ -n "$(git -C "${REPO_ROOT}" status --porcelain -- "${POLICY_FILES[@]}" 2>/dev/null || true)" ]]; then
     log "skip: this repository's policy/template files are already dirty"
+    agentic_outcome skipped "this repository's policy files are dirty"
     ln -sf "${LOG_FILE}" "${LATEST_LOG_LINK}"
     exit 0
   fi

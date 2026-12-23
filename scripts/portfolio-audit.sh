@@ -13,6 +13,8 @@
 #   - SECURITY.md files that exist but miss portfolio best-practice guidance
 #   - GitHub descriptions in .github/repository.toml that are empty, open with
 #     filler ("Repository for ..."), or are scaffold text (check_repo_description.py)
+#   - a repository.toml with no topics, or a local CODE_OF_CONDUCT.md that is not
+#     the Contributor Covenant 3.0 (check_community_standards.py)
 #   - local-model serving drift: crew-chief's serving policy against the models
 #     actually pulled (crew-chief policy check --live)
 #   - KeePass vault access: every vault auto-pass is configured for must be
@@ -238,6 +240,25 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
             while IFS= read -r line; do
                 [[ -n "${line}" ]] && warn "  checker: ${line}"
             done <<< "${description_output}"
+            exit 2
+            ;;
+    esac
+
+    # Topics and code of conduct.
+    standards_status=0
+    set +e
+    standards_output="$(python3 "${SCRIPT_DIR}/check_community_standards.py" --repo "${repo}" 2>&1)"
+    standards_status=$?
+    set -e
+    case "${standards_status}" in
+        0) ;;
+        1)
+            while IFS= read -r line; do
+                [[ -n "${line}" ]] && missing+=("${line}")
+            done <<< "${standards_output}"
+            ;;
+        *)
+            warn "${rel}: community standards checker error: ${standards_output}"
             exit 2
             ;;
     esac

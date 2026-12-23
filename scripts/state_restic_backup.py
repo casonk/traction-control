@@ -103,12 +103,12 @@ def _db_key(path: Path) -> list[int]:
     return key
 
 
-def stage_dataset(ds: dict) -> tuple[list[str], int]:
+def stage_dataset(ds: dict, errors: list[str] | None = None) -> tuple[list[str], int]:
     """Return the paths restic should store (originals plus staged SQLite copies) and the SQLite count.
 
     A staged copy is rebuilt only when its source database changed. restic records each file's timestamps, so a fresh
     copy of an unchanged database would still make every run look like a change and defeat the deduplication."""
-    files, sqlite_paths = sdb.collect(ds)
+    files, sqlite_paths = sdb.collect(ds, errors)
     stage = STAGE / ds["name"]
     stage.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker_path = stage / ".sources.json"
@@ -158,8 +158,11 @@ def cmd_init(cfg: dict, args) -> int:
 
 
 def backup_one(s: dict, ds: dict) -> Result:
-    listing, nsql = stage_dataset(ds)
+    errors: list[str] = []
+    listing, nsql = stage_dataset(ds, errors)
     if not listing:
+        if errors:
+            return Result(f"{ds['name']}: nothing could be read ({len(errors)} unreadable path(s))", False)
         return Result(f"{ds['name']}: nothing to back up")
     with tempfile.NamedTemporaryFile("w", prefix="restic-list-", delete=False) as fh:
         fh.write("\n".join(listing) + "\n")
@@ -177,7 +180,7 @@ def backup_one(s: dict, ds: dict) -> Result:
             continue
         if obj.get("message_type") == "summary":
             summary = obj
-    complete = p.returncode != 3
+    complete = p.returncode != 3 and not errors
     note = "" if complete else " (some files were unreadable; snapshot is incomplete)"
     snapshot = summary.get("snapshot_id")
     if not snapshot:

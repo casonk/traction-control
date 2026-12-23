@@ -74,6 +74,26 @@ agentic_run_local() {
   return "${rc}"
 }
 
+# Every run's outcome is recorded so that one which did no work (exit 0 too) is
+# seen as such: done, deferred, skipped or failed. See scripts/agent_runs.py.
+# Only job scripts record; set AGENTIC_JOB to override the name.
+AGENTIC_STATE_DIR="${AGENTIC_STATE_DIR:-${XDG_STATE_HOME:-${HOME}/.local/state}/traction-control/agent-runs}"
+case "${0##*/}" in
+  *_agentic.sh|*_agentic_repair.sh) AGENTIC_JOB="${AGENTIC_JOB:-$(basename "$0" .sh)}" ;;
+esac
+
+agentic_outcome() {
+  local outcome="$1" reason="${2:-}" file=""
+  [[ -n "${AGENTIC_JOB:-}" ]] || return 0
+  file="${AGENTIC_STATE_DIR}/${AGENTIC_JOB}.tsv"
+  # Bookkeeping must never fail the job.
+  {
+    mkdir -p "${AGENTIC_STATE_DIR}" \
+      && printf '%s\t%s\t%s\n' "$(date +%s)" "${outcome}" "$(agentic_trim_output "${reason}")" >> "${file}" \
+      && tail -n 200 "${file}" > "${file}.tmp" && mv "${file}.tmp" "${file}"
+  } 2>/dev/null || true
+}
+
 # A checkout counts as busy, and unattended agents leave it alone, when an
 # agent process is working inside it or when any file Git would see (tracked,
 # or untracked but not ignored) changed within AGENTIC_QUIET_SECONDS. Both
@@ -115,16 +135,26 @@ agentic_agent_process_in() {
   return 1
 }
 
+# The newest sign of work in DIR: an edit Git can see (modified, staged or new)
+# or a commit, checkout or reset. Files merely written by creating the worktree
+# or cloning are not edits.
 agentic_newest_edit() {
   local dir="$1"
   local head_log=""
   {
-    git -C "${dir}" ls-files -z --cached --others --exclude-standard 2>/dev/null \
-      | (cd "${dir}" && xargs -0 -r stat -c '%Y %n' -- 2>/dev/null)
+    {
+      git -C "${dir}" ls-files -z --modified --others --exclude-standard 2>/dev/null
+      git -C "${dir}" diff --cached --name-only -z 2>/dev/null
+    } | (cd "${dir}" && xargs -0 -r stat -c '%Y %n' -- 2>/dev/null)
     # HEAD's reflog moves on commit, checkout and reset. The index is no
     # signal: a plain git status rewrites it.
     head_log="$(git -C "${dir}" rev-parse --path-format=absolute --git-path logs/HEAD 2>/dev/null || true)"
-    if [[ -n "${head_log}" && -f "${head_log}" ]]; then
+    if [[ -n "${head_log}" && -f "${head_log}" ]] && awk -F '\t' '
+        { split($1, sha, " ") }
+        sha[1] ~ /^0+$/ && ($2 == "" || $2 ~ /^clone:/) { next }  # checkout created
+        sha[1] == sha[2] && $2 == "reset: moving to HEAD" { next }
+        { moved = 1 }
+        END { exit !moved }' "${head_log}"; then
       stat -c '%Y (git HEAD reflog)' -- "${head_log}"
     fi
   } | sort -n | tail -n 1
@@ -161,6 +191,7 @@ agentic_defer_if_busy() {
   (( ${FORCE:-0} == 0 )) || return 0
   reason="$(agentic_checkout_busy "${dir}")" || return 0
   agentic_log "deferred        : ${dir} is busy — ${reason}"
+  agentic_outcome deferred "${reason}"
   exit 0
 }
 
@@ -377,5 +408,10 @@ agentic_run_with_fallback() {
   done
 
   rm -f "${attempt_file}"
+  if (( rc == 0 )); then
+    agentic_outcome done
+  else
+    agentic_outcome failed "${PROVIDER} exit ${rc}"
+  fi
   return "${rc}"
 }

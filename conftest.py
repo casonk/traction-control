@@ -5,6 +5,10 @@ import stat
 import tempfile
 from pathlib import Path
 
+# Templates are copied into other repositories and test the tree they sit in, so
+# a whole-tree run here must not collect them.
+collect_ignore = ["docs/templates"]
+
 
 def _private_tempdir() -> None:
     """Keep test temp files out of a group- or world-writable ancestor.
@@ -27,3 +31,5 @@ def _private_tempdir() -> None:
 
 
 _private_tempdir()
+# Job scripts run by tests must not record their outcomes among the real ones.
+os.environ["AGENTIC_STATE_DIR"] = os.path.join(tempfile.gettempdir(), "agent-runs-tests")

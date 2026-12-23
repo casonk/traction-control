@@ -4,6 +4,26 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The bug sweep never publishes security findings for a repository that is not verified private: they stay in an
+  owner-only local report.
+- launchd jobs now get the job guard: deferral when the Mac is busy or thermally throttled, one heavy job at a
+  time, and a time limit (untested on a real Mac).
+- The daily audit now reports a `repository.toml` with no topics and a local code of conduct that is not the
+  Contributor Covenant 3.0 (`scripts/check_community_standards.py`).
+- CI discovery now scans edited checkouts, tells a run that never got a runner from a failing job, and a default
+  branch red for 3 days is reported by the job-guard notifier.
+- The bug sweep lands its `BACKLOG.md` findings through a branch and pull request instead of leaving checkouts
+  dirty.
+- Scheduled agent jobs record whether each run did real work; a job deferred or skipped for 7 days is reported
+  by the job-guard notifier. The Codecov repair no longer waits for an idle control-plane checkout, and a new
+  worktree no longer counts as busy.
+- Add a daily runner access token expiry check (`scripts/runner_token_expiry.py`) that alerts 14 days ahead and
+  when GitHub rejects the token. Install with `scripts/install_runner_token_expiry.sh`.
+- Runner failover no longer moves a repository to a pool that cannot take work, returns one stranded there to
+  hosted, and alerts when no pool works (`scripts/owner_alert.py`). Re-run `scripts/install_runner_failover.sh`
+  for the alert targets.
+- Dataset backups no longer report success when a directory cannot be listed or a file cannot be read: both
+  engines fail the run, and a partial copy never replaces a complete one.
 - K3s image refresh retries `verify.sh` for about a minute after a rollout before rolling back: a service can
   refuse connections for a few seconds after `rollout status` succeeds.
 - The shared top bar fits any number of items on a phone, with each icon above its label, so Clockwork's new

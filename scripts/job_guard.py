@@ -50,7 +50,6 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -116,6 +115,7 @@ class Readings:
     load_per_core: float | None = None
     cpu_temp_c: float | None = None
     gpu_temp_c: float | None = None
+    throttled: bool = False  # macOS thermal pressure; it exposes no temperature
 
 
 @dataclass(frozen=True)
@@ -149,6 +149,11 @@ def load_config(path: Path) -> Config:
     """Read the optional local config. A missing file means built-in defaults."""
     if not path.exists():
         return Config()
+    try:
+        # Imported here: the launchd runner uses Apple's Python 3.9, which has no tomllib.
+        import tomllib
+    except ImportError as exc:
+        raise GuardError(f"{path}: reading it needs Python 3.11 or newer") from exc
     try:
         document = tomllib.loads(path.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
@@ -235,12 +240,24 @@ def read_gpu_temp() -> float | None:
     return None
 
 
+def read_mac_throttled(run=subprocess.run) -> bool:
+    """True while macOS is capping the processor for heat (``pmset -g therm``)."""
+    with contextlib.suppress(Exception):
+        out = run(["/usr/bin/pmset", "-g", "therm"], capture_output=True, text=True, timeout=10, check=False).stdout
+        match = re.search(r"CPU_Speed_Limit\s*=\s*(\d+)", out)
+        return bool(match) and int(match.group(1)) < 100
+    return False
+
+
 def read_readings() -> Readings:
     load = None
     with contextlib.suppress(Exception):
         load = os.getloadavg()[0] / (os.cpu_count() or 1)
     return Readings(
-        load_per_core=load, cpu_temp_c=read_cpu_temp(), gpu_temp_c=read_gpu_temp()
+        load_per_core=load,
+        cpu_temp_c=read_cpu_temp(),
+        gpu_temp_c=read_gpu_temp(),
+        throttled=sys.platform == "darwin" and read_mac_throttled(),
     )
 
 
@@ -270,6 +287,8 @@ def decide(
 
     if cpu is not None and cpu >= limits.cpu_temp_hot_c:
         return False, f"CPU {cpu:.0f} C is at or above {limits.cpu_temp_hot_c:.0f} C"
+    if readings.throttled:
+        return False, "the processor is being throttled for heat"
     gpu = readings.gpu_temp_c
     if gpu is not None and gpu >= limits.gpu_temp_hot_c:
         return False, f"GPU {gpu:.0f} C is at or above {limits.gpu_temp_hot_c:.0f} C"

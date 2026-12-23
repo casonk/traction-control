@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -19,6 +20,7 @@ TOOLS = all(shutil.which(t) for t in ("age", "age-keygen", "zstd"))
 class Backup(unittest.TestCase):
     def setUp(self):
         self._t = tempfile.TemporaryDirectory()
+        self.addCleanup(self._t.cleanup)  # runs after a test restores permissions
         self.base = Path(self._t.name)
         self.src = self.base / "src"
         (self.src / "docs").mkdir(parents=True)
@@ -36,9 +38,6 @@ class Backup(unittest.TestCase):
         self.dest = self.base / "dest"
         self.dest.mkdir()
         self.ds = {"name": "demo", "paths": [str(self.src)], "sqlite": [str(db)], "exclude": ["*.tmp"]}
-
-    def tearDown(self):
-        self._t.cleanup()
 
     def run_backup(self, **kw):
         return sdb.backup_dataset(self.ds, self.dest, [self.recipient], self.identity, kw.get("keep", 3),
@@ -93,6 +92,47 @@ class Backup(unittest.TestCase):
         arc.write_bytes(bytes(data))
         with self.assertRaises(sdb.BackupError):
             sdb.verify_archive(arc, self.identity, None)
+
+    def unreadable(self, path):
+        if os.geteuid() == 0:
+            self.skipTest("root reads everything")
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o700)
+
+    def test_an_unlistable_directory_fails_the_run_and_marks_the_generation(self):
+        self.run_backup(keep=1)
+        complete = sdb.generations(self.dest, "demo")[0]
+        time.sleep(1.1)
+        (self.src / "locked").mkdir()
+        (self.src / "locked" / "b.txt").write_text("beta")
+        self.unreadable(self.src / "locked")
+        with self.assertRaisesRegex(sdb.BackupError, "incomplete"):
+            self.run_backup(keep=1)
+        self.assertIn(complete, sdb.generations(self.dest, "demo"))  # never traded for a partial one
+        cfg = {"dest": str(self.dest), "dataset": [self.ds]}
+        self.assertEqual(sdb.cmd_status(cfg, mock.Mock(max_age_days=None)), 1)
+        with self.assertRaisesRegex(sdb.BackupError, "incomplete"):  # still failing, without another copy
+            self.run_backup(keep=1)
+        self.assertEqual(len(sdb.generations(self.dest, "demo")), 2)
+
+    def test_partial_generations_do_not_pile_up_and_go_once_complete_again(self):
+        (self.src / "locked").mkdir()
+        self.unreadable(self.src / "locked")
+        for i in range(2):
+            time.sleep(1.1)
+            (self.src / "docs" / "a.txt").write_text(f"v{i}")
+            with self.assertRaises(sdb.BackupError):
+                self.run_backup()
+        self.assertEqual(len(sdb.generations(self.dest, "demo")), 1)
+        (self.src / "locked").chmod(0o700)
+        time.sleep(1.1)
+        self.assertIn("verified", self.run_backup())
+        self.assertEqual(len(sdb.generations(self.dest, "demo")), 1)
+
+    def test_a_file_that_cannot_be_read_counts(self):
+        self.unreadable(self.src / "docs" / "a.txt")
+        with self.assertRaisesRegex(sdb.BackupError, "incomplete"):
+            self.run_backup()
 
     def test_failed_verification_removes_the_new_generation(self):
         with mock.patch.object(sdb, "verify_archive", side_effect=sdb.BackupError("boom")):

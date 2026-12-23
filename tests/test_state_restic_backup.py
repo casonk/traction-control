@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -26,6 +27,7 @@ class Args:
 class Restic(unittest.TestCase):
     def setUp(self):
         self._t = tempfile.TemporaryDirectory()
+        self.addCleanup(self._t.cleanup)  # runs after a test restores permissions
         self.base = Path(self._t.name)
         self.src = self.base / "src"
         (self.src / "docs").mkdir(parents=True)
@@ -54,7 +56,6 @@ class Restic(unittest.TestCase):
     def tearDown(self):
         for p in self.patches:
             p.stop()
-        self._t.cleanup()
 
     def snaps(self):
         return srb.snapshots(srb.settings(self.cfg))
@@ -83,8 +84,8 @@ class Restic(unittest.TestCase):
         """Make restic exit 3: a file is listed but gone by the time restic reads it."""
         real = srb.stage_dataset
 
-        def listing(ds):
-            files, nsql = real(ds)
+        def listing(ds, errors=None):
+            files, nsql = real(ds, errors)
             return [*files, str(self.base / "vanished")], nsql
 
         return mock.patch.object(srb, "stage_dataset", listing)
@@ -110,6 +111,16 @@ class Restic(unittest.TestCase):
         snaps = self.snaps()
         self.assertIn(complete, [x["id"] for x in snaps])
         self.assertEqual(sorted(sorted(x["tags"]) for x in snaps), [["demo"], ["demo", "incomplete"]])
+
+    def test_an_unlistable_directory_makes_the_snapshot_incomplete(self):
+        if os.geteuid() == 0:
+            self.skipTest("root reads everything")
+        ds = self.cfg["dataset"][0]
+        locked = Path(ds["paths"][0]) / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.assertFalse(srb.backup_one(srb.settings(self.cfg), ds).complete)
 
     def test_later_retention_never_trades_a_complete_snapshot_for_an_incomplete_one(self):
         self.cfg["restic"].update(keep_daily=1, keep_weekly=0, keep_monthly=0, keep_yearly=0)

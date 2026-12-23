@@ -21,35 +21,9 @@ with a `README.md` pointing back here. The item names its id as
   file in `docs/self-hosted-github-runners.md`, then an agent can update the runner secrets and resume the listeners.
   **Requires human:** creating the token on GitHub.
 
-- [ ] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
-  reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
-  alert with time to spare.
-- [ ] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
-  local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
-  returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
-
-- [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
-  run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
-  output is landed rather than left uncommitted.
-- [ ] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
-  session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
-
-- [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
-  `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
-  Have it land its findings through a branch and pull request.
-- [ ] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
-  repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
-  persists, and tell a hosted-runner assignment failure apart from a test failure.
-- [ ] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
-  also covers a skipped run, which hid six months of skipped template consolidation.
-- [ ] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
-  `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
-
-
-- [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
-  cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
-  report success. Count those errors and treat the dataset as incomplete.
 - [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. A full run was watched on 2026-11-30, and the images it held for uncommitted source were redeployed from committed code and refreshed. Left: check the first unattended runs; raise the memory limit if a large rebuild stalls (that run reached the 4 GiB ceiling without a kill); cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
+  **Requires human:** approve and run garbage collection on the live image registry, and decide how
+  third-party image versions are tracked.
 
 - [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
   2026-11-20 item below covers only what that history rewrite left behind. A name that a later commit removed from a
@@ -57,6 +31,7 @@ with a `README.md` pointing back here. The item names its id as
   pull-request text with the disclosure audit's name lists; rewrite the affected histories first (Support does not
   rewrite branches); then open a "Remove sensitive data from a repository" request, combined with the 2026-11-20 one if
   that is still open. Edit pull-request titles, descriptions and comments by hand.
+  **Requires human:** decide on the history rewrite and submit the GitHub Support request.
   attachment: github-support-purge-later-names
 
 - [ ] [manual:2026-11-20] **Ask GitHub Support to purge the old commits left behind by the private-name history rewrite.**
@@ -66,6 +41,7 @@ with a `README.md` pointing back here. The item names its id as
   from a repository" request covering all seven (draft and the old commit IDs are in the attachment), then confirm with a fresh
   `git clone --mirror` that `refs/pull/*` no longer reaches them. Also edit or delete pull-request titles, descriptions and
   comments that name private repositories; Support cannot change those. Delete the pre-rewrite backups once confirmed.
+  **Requires human:** submit the GitHub Support request and edit the pull-request text.
   attachment: github-support-purge-leaked-names
 - [ ] [manual:2026-11-19] **Local-state backups: remaining steps.** Done: the daily configuration bundle (private config store,
   private `local-state-backups` branch), the encrypted dataset backups on the HDD including agent session history, their audit
@@ -81,12 +57,16 @@ with a `README.md` pointing back here. The item names its id as
      a few weeks, then retire the age-and-zstd dataset generations and their timer; keep the age keys for the configuration
      bundle.
   4. Repeat the restore drill quarterly. (The unreadable root-owned config file was fixed 2026-11-19; the bundle covers it.)
+  **Requires human:** copy keys to removable media, add the recovery recipient on the other machine, choose an
+  offsite destination and budget, and run restic drills before retiring the age generations.
 - [ ] [manual:2026-11-18] **Bulk data off flash (follow-ups to the storage survey).** Done: the standard
   (`docs/bulk-storage.md`, Agent Operating Rule 18), the audit check (`check_bulk_storage.py`), the verified HDD copy of the
   large dataset mirror (the NVMe original is kept on purpose, with a README marking the copy as removable; delete it only
   with the owner's go-ahead) and the torrent download directory moved to the HDD. Remaining: the duplicated local model
   files stay for now because the owner may benchmark again (revisit occasionally); prune about 26 GB of unused container
   images; move the small history-rewrite backups to the HDD.
+  **Requires human:** approve pruning container images, moving the history-rewrite backups and deleting the
+  NVMe dataset copy.
 
 - [ ] [manual:2026-11-15] **Portfolio standards review: what is done and what is left.** A read-only audit of the 52
   repositories (33 public, 19 private; two directories that look like repositories are git worktrees of `crew-chief`
@@ -114,8 +94,11 @@ with a `README.md` pointing back here. The item names its id as
     repository's current facts and merged. One repository was left out because an open pull request
     already edits its README.
   - **Not found:** a "2.0 Contributor Covenant badge" is not in any checked-out README; locate where it is displayed.
-  Next: turn the audit into a checked-in, read-only script with tests, wire it into `portfolio-audit.sh`, and add the
-  topics and Covenant checks to it.
+  Done 2026-12-23: the topics and Covenant checks are `scripts/check_community_standards.py`, run by
+  `portfolio-audit.sh` with the existing baseline checks; every checkout passed. The documentation licence policy is
+  already in `AGENTS.md` (License guidance: `CC-BY-4.0`).
+  **Requires human:** fix Actions billing if it still holds those pull requests, decide the four reserved licences,
+  and say where the "2.0 Contributor Covenant badge" was seen.
 - [ ] [manual:2026-11-11] **Resolve the `snowbridge` catalog path.** The `snowbridge` checkout has an
   `upstream` fork remote, and `verify_checkout` requires every remote of a checkout to be the same
   registered repository, so the checkout is unverifiable. Its catalog row therefore points at
@@ -123,10 +106,12 @@ with a `README.md` pointing back here. The item names its id as
   `reconcile --skip-unverified-checkouts` only avoids the error. Choose: remove the `upstream` remote from
   the checkout (then re-bind the row), or teach the materializer to ignore non-origin remotes (or take an
   allowlist).
+  **Requires human:** choose between removing the `upstream` remote and allowing non-origin remotes.
 - [ ] [manual:2026-11-14] **Revoke the pilot runner token.**
   The Azure pilot resource group was deleted on 2026-11-14. Revoke the
   fine-grained PAT `dotfiles-pilot-arc` (pilot repository only). Leave the
   general-purpose GitHub CLI token in place.
+  **Requires human:** revoke the token in the GitHub web console.
 
 - [ ] [manual:2026-11-01] **Enable VT-x and finish KVM access for the ARC runner pilot.**
   When physically at the Fedora host with firmware access and `sudo`, enable
@@ -135,12 +120,15 @@ with a `README.md` pointing back here. The item names its id as
   Then configure and verify the user's libvirt access, create the dedicated
   KVM-backed VM, and continue the ARC runner pilot deployment. Do not use
   software-emulated QEMU or run workflow jobs on the Fedora host as a substitute.
+  **Requires human:** firmware access at the machine and `sudo`.
 
 - [ ] [manual:2026-10-30] **Move the Clockwork pages onto the system theme tokens.**
   Clockwork's templates each carry their own copy of the Midnight values. Replace
   them with the `var(--token)` names from `themes/portfolio-theme.css`, include the
   switcher, and add the vendored-copy parity test `crew-chief` uses. Other web
   surfaces (wiring-harness inventory, session-control, snowbridge pages) follow.
+  **Other repository:** `clockwork` (no template links `portfolio-theme.css` yet), then the other web
+  repositories.
 
 - [ ] [manual:2026-10-28] **Disposition intake's private-name disclosure findings.**
   The portfolio audit flags four indexed files in intake on its current main (an
@@ -148,6 +136,7 @@ with a `README.md` pointing back here. The item names its id as
   segment, the settings example, and the changelog). Decide per file whether to
   rename, reword, or record the ordinary-word use as intended; do not weaken the
   audit.
+  **Other repository:** `intake`, with the owner's choice per file.
 
 - [ ] [manual:2026-10-23] **Re-enable GitHub Actions after billing and batch safeguards are ready.**
   Restore the per-repository Actions settings from the local attachment and
@@ -159,6 +148,8 @@ with a `README.md` pointing back here. The item names its id as
   budget or safeguards cannot be confirmed. Audit self-hosted runners registered
   to the account and its organizations, identify their hosts, and confirm no
   runner can accept jobs before restoring Actions.
+  **Requires human:** Actions reads as enabled on all 56 repositories on 2026-12-23; confirm the budget and
+  stop-usage setting and the runner audit in the web console, then close.
   attachment: actions-reenable-2026-10-23
 
 - [ ] [manual:2026-10-20] **Expand portfolio-specific local model evaluations.**
@@ -181,6 +172,7 @@ with a `README.md` pointing back here. The item names its id as
   with repeated trials, prompt-context comparisons, and a separate workflow
   for authoring genuinely new regression assertions when a reviewed behavior
   specification exists.
+  **Other repository:** `crew-chief`; it needs GPU runs on an idle machine.
 
 - [ ] [manual:2026-10-17] **Publish the system-level tools as Fedora RPMs.**
   PyPI covers the Python packages; an RPM in the `casonk/tools` COPR project
@@ -194,6 +186,8 @@ with a `README.md` pointing back here. The item names its id as
   the installed package does not read files relative to a source checkout.
   The owner creates the COPR project once with a Fedora account. Debian
   packages and the AUR can follow.
+  **Requires human:** create the COPR project with a Fedora account; packaging belongs in each tool's
+  repository.
 
 - [ ] [manual:2026-10-16] **Resolve PyPI distribution-name collisions.**
   The public repositories `intake`, `windshield`, and `magneto` cannot publish
@@ -210,12 +204,15 @@ with a `README.md` pointing back here. The item names its id as
   though its project JSON endpoint returned 404. Suggested distribution name:
   `casonk-auto-pass` (no project record on 2026-10-18). Keep its import name;
   confirm the replacement name in PyPI's publisher form before release.
+  **Requires human:** choose the names and register Trusted Publishers; the metadata changes belong in each
+  package's repository.
 - [ ] [manual:2026-10-15] **Disposition the local legacy-branch disclosure
   findings in `intake`.** The portfolio audit found 12 matching indexed files
   in a pre-rewrite local branch, while the local `main` and `origin/main`
   checks found none. Keep that branch and its unpublished content out of
   public pushes; review whether the legacy branch is still needed before
   retiring it through the existing branch lifecycle process.
+  **Requires human:** decide whether the legacy branch in `intake` is still needed.
 - [ ] [manual:2026-10-15] **Ask GitHub Support to purge rewritten history** — four
   history rewrites have left old commits reachable on GitHub by hash and
   through the read-only `refs/pull/*` refs of earlier pull requests:
@@ -236,6 +233,7 @@ with a `README.md` pointing back here. The item names its id as
   must be moved with `scripts/realign_rewritten_checkouts.sh` or re-cloned and
   must never push old history back; its `legacy/pre-rewrite-*` branches stay
   local.
+  **Requires human:** open the GitHub Support ticket.
 ### Network Exposure Hardening
 
 - [ ] [manual:2026-06-26] **Server-side SSH hardening against DoS/brute-force** — On the
@@ -248,6 +246,7 @@ with a `README.md` pointing back here. The item names its id as
   repeated failed auth attempts — protect any port-forwarded SSH or WireGuard ingress.
   (4) Confirm `PasswordAuthentication no` and `PermitRootLogin no` in sshd_config.
   Related: see `util-repos/snowbridge` host-setup docs for the desktop's network/firewall context.
+  **Requires human:** `sudo` changes to `sshd_config` and the firewall on the desktop.
 
 - [ ] [manual:2026-06-26] **ttyd web terminal hardening** — The session-control webterm
   integration (via `SESSION_CONTROL_WEBTERM_URL`) proxies to a ttyd instance. Harden it:
@@ -257,6 +256,8 @@ with a `README.md` pointing back here. The item names its id as
   (3) Set `--ping-interval 30` in ttyd so idle websocket connections are reaped server-side.
   (4) Configure Caddy rate limiting (`rate_limit` directive or middleware) in front of the
   ttyd endpoint so a single IP cannot open more than ~10 connections per minute.
+  **Requires human:** loopback binding and `--ping-interval 30` were confirmed on 2026-12-23; adding
+  `--max-clients` and Caddy rate limiting changes live privileged services.
 
 - [ ] [manual:2026-06-26] **Router DoS protection settings audit** — Review the Aterm
   WG1200CR's SPI firewall and DoS-mitigation knobs through the private
@@ -264,6 +265,7 @@ with a `README.md` pointing back here. The item names its id as
   SYN-flood or port-scan detection settings (check `DEVICE.ADVMENU` and
   `INET.WAN-1` service XML), enable them via `hedwig.cgi` and add the patches
   to that checkout's `harden.py` so they survive PSK rotations.
+  **Requires human:** review and change settings on the live router.
 
 ### Other
 
@@ -272,6 +274,9 @@ with a `README.md` pointing back here. The item names its id as
   jobs with a wrapper that runs the same `check` before the real command and
   reschedules itself, plus macOS readings for temperature and load. Until then
   scheduled jobs on the Mac run unguarded and without a time limit.
+  Done in code 2026-12-23: the launchd runner applies the guard's classes, one-heavy-job lock and time limits, and
+  reads macOS thermal throttling.
+  **Requires human:** run a LaunchAgent on the Mac and confirm a deferral, the time limit and the `pmset` reading.
 - [ ] [manual:2026-10-11] **Investigate workstation process crashes under load** — On
   2026-10-11 the Fedora desktop logged 25 core dumps in one day (`python3.14`, the
   VS Code server `node`, and `rg`) while the load average sat near 26 during the
@@ -281,16 +286,14 @@ with a `README.md` pointing back here. The item names its id as
   `fedora-debugg` and `coredumpctl`. If it is contention, give the scheduled
   portfolio jobs a shared concurrency limit or load-aware start condition so
   overlapping timers and interactive work cannot stack up.
-- [ ] [manual:2026-06-21] **Repair SSH/Git host config permissions** — Investigate and fix
-  the host-level SSH configuration issue causing Git pushes to fail with
-  `Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`.
-  Standardize the fix so normal `git push` and `ssh -T git@github.com` work
-  without one-off `GIT_SSH_COMMAND` overrides.
+  **Requires human:** run a memory test if segfaults return; the retained core dumps (December on) hold none,
+  and the job guard now limits overlapping jobs.
 
 - [ ] [manual:2026-06-17] **Private local-only repositories** — Review each
   ignored-catalog local checkout, create a private remote only through the
   private-first workflow when appropriate, and keep names, paths, and push
   status in the ignored lifecycle plan.
+  **Requires human:** decide which checkouts get a private remote and create them.
 
 - [ ] [manual:2026-06-15] Add TMDB-backed watch suggestions to the clockwork
   to-watch page. Register for a free TMDB API key, then for each title in the
@@ -299,30 +302,28 @@ with a `README.md` pointing back here. The item names its id as
   results in a suggestion panel with poster, year, rating, and one-click "Add
   to list". Pairs with the existing Ollama suggestion panel as a higher-quality
   alternative.
+  **Requires human:** register for a TMDB API key; the change itself belongs in `clockwork`.
 
 - [ ] [manual:2026-06-13] Sign wiring-harness mobileconfig profiles with an
   Apple Developer certificate so iOS shows "Verified" rather than "Signed,
   Unverified". The `export_mtls_profile.py` script already accepts
   `--signing-cert` / `--signing-key`; just needs a Developer ID cert exported
   from Xcode/Keychain and the paths wired into the install invocation.
+  **Requires human:** a paid Apple Developer certificate.
 
 - [ ] [manual:2026-06-11] Add post-refresh archive hooks to the private data
   application identified in the ignored lifecycle plan so its existing
   `manage_storage_archives.py auto` coverage runs after successful
   scheduled/manual data refreshes, not only when disk pressure crosses the
   configured high watermark.
+  **Other repository:** the private data application's own repository.
 
 - [ ] [manual:2026-06-11] Decide and implement the post-refresh pruning policy
   for `research-repos/zillow-public-data`: the existing archive tool currently
   shows both restored `data/` and `.zillow-generated-archives/data.tar.gz`;
   choose whether refreshes should prune restored generated data immediately or
   leave pruning to disk-pressure automation.
-
-- [ ] [manual:2026-06-15] Add tradility entry to clockwork — create a
-  `GET /api/tradility-analysis` endpoint that reads
-  `exports/tradility-analysis.json` and a `to-tradility.html` page that
-  renders RSI and VWAP signals per ticker from the holdings aggregate.
-  Backlog lives in `util-repos/tradility/BACKLOG.md`.
+  **Requires human:** choose immediate pruning or disk-pressure pruning.
 
 - [ ] [manual:2026-11-16] **Self-hosted CI runners: finish the private-repository move.** All 19 private repositories have an ephemeral runner scale set on the local K3s node (cap: 4 pods) and 16 of them run CI there through the `CI_RUNS_ON` repository variable. Left:
   - **Azure pool is live (2026-11-17):** the Azure VM was re-created, k3s, the ARC controller, the network policy and the `runner-auth` Secret are in place, and 21 `<repo>-azure` scale sets run with the runner image built on the VM. All 21 private repositories point at Azure (`python3 scripts/runner_pool.py status`); the local K3s scale sets are kept as the fallback (`runner_pool.py set local`). It costs about $1.07 a day on credits and the VM has 2 vCPU (2 jobs at a time), so a busy day queues; destroy it with `scripts/azure_runner_stack.sh destroy` when the credits end. `install-check` on a self-hosted pool is done in `casonk/.github` (push and pull-request runs use the repository's `CI_RUNS_ON` runner; the macOS/Windows matrix runs on dispatch or schedule), and a manual dispatch still runs the hosted matrix, which billing blocks.
@@ -331,6 +332,7 @@ with a `README.md` pointing back here. The item names its id as
   - Delete the runner token file under `~/.config/traction-control/arc-runner/`, and replace the shared fine-grained token with one per repository (or a GitHub App) before relying on this.
   - The Azure VM path is tested (all 19 repositories, same results as local, about 1.7x slower; see the runbook) and the VM was destroyed on 2026-11-16. Re-create it with `scripts/azure_runner_stack.sh apply` when the runners should leave this machine; size it above 2 vCPU if speed matters.
   - Re-run `scripts/verify_k3s_arc_runner.sh` after any Cilium or policy change.
+  **Requires human:** replace and delete the live runner token, and choose which repositories to opt in.
 
 - [ ] [inbox:2026-11-30] **Decide a home for universal-gate** (P3) — Review the proposed 'universal-gate' project
   documentation, which outlines a domain-agnostic intake state machine and event routing architecture using Apache
@@ -338,11 +340,79 @@ with a `README.md` pointing back here. The item names its id as
   tracking, and immutable logging via a canonical event envelope. Determine whether to create a new repository for
   this system or merge its concepts into an existing portfolio repository. Do not implement the architecture; only
   decide its placement.
+  **Requires human:** decide between a new repository and an existing one.
   <!-- inbox:r-1d775f4f -->
 
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-06-15] Add tradility entry to clockwork — create a
+  `GET /api/tradility-analysis` endpoint that reads
+  `exports/tradility-analysis.json` and a `to-tradility.html` page that
+  renders RSI and VWAP signals per ticker from the holdings aggregate.
+  Backlog lives in `util-repos/tradility/BACKLOG.md`.
+  Done 2026-12-23: already in Clockwork (`/api/tradility-analysis`, `to-tradility.html`).
+
+- [x] [manual:2026-06-21] **Repair SSH/Git host config permissions** — Investigate and fix
+  the host-level SSH configuration issue causing Git pushes to fail with
+  `Bad owner or permissions on /etc/ssh/ssh_config.d/20-systemd-ssh-proxy.conf`.
+  Standardize the fix so normal `git push` and `ssh -T git@github.com` work
+  without one-off `GIT_SSH_COMMAND` overrides.
+  Done 2026-12-23: no longer reproduces; `ssh -G github.com` parses the system configuration cleanly and the
+  drop-in resolves to a root-owned 0644 file.
+
+- [x] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
+  run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
+  output is landed rather than left uncommitted.
+  Done 2026-12-23: the 2026-12-23 template consolidation run did real work (106 documents in 53 repositories
+  reviewed, nothing to promote or land); the merged-pull-request Codecov batch opened two repair pull requests
+  that merged with coverage passing.
+
+- [x] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
+  repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
+  persists, and tell a hosted-runner assignment failure apart from a test failure.
+  Done 2026-12-23: discovery scans edited checkouts too, records runs that never got a runner as `no_runner`,
+  and a branch red for 3 days is reported.
+
+- [x] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
+  `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
+  Have it land its findings through a branch and pull request.
+  Done 2026-12-23: `scripts/land_backlog_findings.py` puts the findings on a branch with a pull request after
+  each sweep and restores the checkout.
+
+- [x] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
+  also covers a skipped run, which hid six months of skipped template consolidation.
+  Done 2026-12-23: `scripts/agent_runs.py` reports a job with no real run for 7 days through the job-guard
+  notifier.
+
+- [x] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
+  session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
+  Done 2026-12-23: runs record their outcome (a deferred run is not done), the Codecov repair no longer waits
+  on this checkout, and a new worktree or clone is not a recent edit.
+
+- [x] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
+  reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
+  alert with time to spare.
+  Done 2026-12-23: `scripts/runner_token_expiry.py` with a daily timer template; install it with
+  `scripts/install_runner_token_expiry.sh`.
+
+- [x] [manual:2026-12-23] **Do not fail over to a runner pool that cannot take work** — failover moved repositories to the
+  local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
+  returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
+  Done 2026-12-23: the local controller and listener and the Azure VM are checked before a move, a repository
+  stranded on a broken pool returns to hosted, and an alert goes out when no pool works.
+
+- [x] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
+  cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
+  report success. Count those errors and treat the dataset as incomplete.
+  Done 2026-12-23: `collect` records unlistable and unreadable paths; both engines fail the run and keep the
+  partial copy apart from complete ones.
+
+- [x] [manual:2026-12-23] **Keep a whole-tree `pytest` run green** — the template
+  `docs/templates/test_python_floor.py` is collected from the repository root and fails there.
+  Done 2026-12-23: a root `conftest.py` leaves `docs/templates` out of collection;
+  `tests/test_pytest_collection.py` covers it.
 
 - [x] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [x] [manual:2026-12-23] **Plan CI artifact uploads.** Decided: repositories that build a Python package upload the

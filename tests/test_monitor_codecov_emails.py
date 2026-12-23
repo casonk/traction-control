@@ -149,8 +149,8 @@ class FakeRunner:
     """Records commands; answers gh/git/systemd-run like a healthy host."""
 
     def __init__(self, pr_state: str = "OPEN", cross: bool = False, backlog: str = "## Pending\n\n## Done\n",
-                 repair_prs: str = "[]", busy: bool = False) -> None:
-        self.repair_prs, self.busy = repair_prs, busy
+                 repair_prs: str = "[]") -> None:
+        self.repair_prs = repair_prs
         self.calls: list[list[str]] = []
         self.pr_state, self.cross, self.backlog = pr_state, cross, backlog
 
@@ -160,8 +160,6 @@ class FakeRunner:
             Path(args[-2]).mkdir(parents=True, exist_ok=True)  # git creates the checkout directory
         if args[:3] == ["gh", "pr", "view"]:
             return Result(stdout=json.dumps({"state": self.pr_state, "headRefName": "feat/x", "isCrossRepository": self.cross}))
-        if args[:2] == ["bash", "-c"]:
-            return Result(returncode=0 if self.busy else 1)
         if args[:3] == ["gh", "pr", "list"]:
             return Result(stdout=self.repair_prs)
         if args[:2] == ["git", "show"]:
@@ -308,12 +306,6 @@ class MergedTests(unittest.TestCase):
         self.assertEqual(summary["candidates"], 0)
         _, summary = self.run_once(state, FakeRunner(pr_state="MERGED"), merged_interval_hours=0)
         self.assertEqual(summary["candidates"], 2)
-
-    def test_busy_checkout_queues_nothing_and_costs_no_attempt(self) -> None:
-        state, summary = self.run_once(self.state(1), FakeRunner(pr_state="MERGED", busy=True))
-        self.assertEqual(summary["candidates"], 0)
-        self.assertNotIn("merged_attempts", state["prs"]["example/widgets#1"])
-        self.assertIsNone(state["last_merged_batch_at"])
 
     def test_current_checkout_replaces_a_recorded_path_that_is_gone(self) -> None:
         state = self.state(1, repo_rel="gone")

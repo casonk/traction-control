@@ -80,6 +80,7 @@ done
 candidate_count="$(awk -F '\t' 'NR > 1 && ($1 == "candidate" || $1 == "merged") {count++} END {print count + 0}' "${CANDIDATE_FILE}")"
 if (( candidate_count == 0 )); then
   printf 'info: no candidate repos found in %s\n' "${CANDIDATE_FILE}"
+  agentic_outcome done "nothing to do"
   exit 0
 fi
 
@@ -102,8 +103,6 @@ log "provider req    : ${PROVIDER_REQUESTED}"
 log "model override  : ${MODEL_REQUESTED:-<default>}"
 log "run dir         : ${RUN_DIR}"
 log ""
-
-agentic_defer_if_busy "${REPO_ROOT}"
 
 PROVIDER="$(agentic_resolve_provider "${PROVIDER_REQUESTED}" "${MODEL_REQUESTED}")" \
   || fail "no ready agent provider found (codex, claude, copilot, local)"

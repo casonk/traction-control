@@ -12,6 +12,8 @@ scope = "user"
 service_type = "oneshot"
 working_directory = "__REPO_ROOT__"
 exec_start = "/usr/bin/python3 __REPO_ROOT__/scripts/runner_failover.py tick"
+# Alert targets when no pool works (see scripts/owner_alert.py); the second file overrides the first.
+environment_files = ["-%h/.config/traction-control/job-guard-notify.env", "-%h/.config/traction-control/runner-failover.env"]
 standard_output = "journal"
 standard_error = "journal"
 timer_description = "Every 5 minutes: fail stuck CI over to the next runner pool, and restore hosted"

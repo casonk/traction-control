@@ -57,6 +57,10 @@ class FakeGh:
         self.reject_rerun = False
         self.time_out: str | None = None  # a slug whose calls time out
         self.mutations: list[list[str]] = []
+        self.controller_ready = 1
+        self.listener_phase = "Running"
+        self.cluster_down = False
+        self.vm = "PowerState/deallocated"
 
     def _run(self, slug: str, run_id: str) -> dict | None:
         return next((r for r in self.runs.get(slug, []) if str(r["databaseId"]) == run_id), None)
@@ -64,6 +68,15 @@ class FakeGh:
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess:
         if self.time_out and any(self.time_out in part for part in cmd):
             raise subprocess.TimeoutExpired(cmd, 60)
+        if cmd[0] == "kubectl":
+            if self.cluster_down:
+                return result(rc=1, err="connection refused")
+            if "deploy/arc-gha-rs-controller" in cmd:
+                return result(json.dumps({"status": {"readyReplicas": self.controller_ready}}))
+            pod = {"status": {"phase": self.listener_phase, "containerStatuses": [{"ready": True}]}}
+            return result(json.dumps({"items": [pod]}))
+        if cmd[0] == "az":
+            return result(self.vm + "\n") if self.vm else result(rc=1, err="not found")
         if cmd[:3] == ["gh", "run", "view"]:
             run = self._run(cmd[cmd.index("--repo") + 1], cmd[3])
             return result(json.dumps(run)) if run else result(rc=1, err="HTTP 404")
@@ -367,3 +380,68 @@ def test_a_refused_move_leaves_the_state_as_it_was(tmp_path):
     assert lines[0].startswith("error:")
     assert state(tmp_path)["repos"] == {}
     assert gh.mutations == []
+
+
+# --- a pool that cannot take work --------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def alerts(monkeypatch):
+    sent: list[tuple[str, str]] = []
+
+    def fake(subject, body, **_kwargs):
+        sent.append((subject, body))
+        return True
+
+    monkeypatch.setattr(fo.owner_alert, "send", fake)
+    return sent
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [{"controller_ready": 0}, {"listener_phase": "Failed"}, {"cluster_down": True}],
+    ids=["controller scaled to zero", "listener failed", "cluster unreachable"],
+)
+def test_a_local_pool_that_cannot_take_work_is_not_used(tmp_path, alerts, broken):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    for name, value in broken.items():
+        setattr(gh, name, value)
+    lines = fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert gh.mutations == []
+    assert any("no healthy pool" in line for line in lines)
+    assert len(alerts) == 1 and "alpha" in alerts[0][1]
+
+
+def test_an_azure_pool_whose_vm_cannot_be_read_is_skipped(tmp_path):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.vm = ""
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert gh.variables[SLUG] == "alpha-ci"
+
+
+def test_a_repository_stranded_on_a_broken_pool_returns_to_hosted(tmp_path, alerts):
+    gh = FakeGh(variables={SLUG: "alpha-ci"}, runs={SLUG: [run_row(1, "queued", 300)]})
+    gh.controller_ready = 0
+    fo.save_state(tmp_path, {"repos": {SLUG: {"pool": "local", "since": iso(200)}}, "unhealthy": {}})
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert SLUG not in gh.variables
+    assert ["gh", "run", "rerun", "1", "--repo", SLUG] in gh.mutations
+    assert len(alerts) == 1
+
+
+def test_no_working_tier_alerts_once_a_day(tmp_path, alerts):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.controller_ready = 0
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    fo.tick([SLUG], args(tmp_path), gh, NOW + timedelta(minutes=5))
+    assert len(alerts) == 1
+    fo.tick([SLUG], args(tmp_path), gh, NOW + timedelta(hours=25))
+    assert len(alerts) == 2
+
+
+def test_a_dry_run_sends_no_alert(tmp_path, alerts):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.controller_ready = 0
+    fo.tick([SLUG], args(tmp_path, dry_run=True), gh, NOW)
+    assert alerts == []

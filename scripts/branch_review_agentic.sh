@@ -44,7 +44,11 @@ python3 "${REPO_ROOT}/scripts/portfolio_purge.py" --portfolio-root "${PORTFOLIO_
 
 count="$(awk 'NR > 1 && NF' "${REVIEW_FILE}" | wc -l)"
 printf 'info: %s branch(es) need review (%s)\n' "${count}" "${REVIEW_FILE}"
-(( count > 0 && LIST_ONLY == 0 )) || exit 0
+(( LIST_ONLY == 0 )) || exit 0
+if (( count == 0 )); then
+  agentic_outcome done "nothing to do"
+  exit 0
+fi
 
 agentic_defer_if_busy "${REPO_ROOT}"
 

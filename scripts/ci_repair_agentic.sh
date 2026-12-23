@@ -101,6 +101,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Discovery is scheduled as its own job.
+(( DISCOVERY_ONLY == 0 )) || AGENTIC_JOB="ci_repair_agentic_discovery"
+
 [[ "${RUN_LIMIT}" =~ ^[0-9]+$ ]] || fail "--run-limit must be a non-negative integer"
 command -v git >/dev/null 2>&1 || fail "git not found"
 command -v gh >/dev/null 2>&1 || fail "gh not found"
@@ -206,6 +209,17 @@ record_inventory() {
     >> "${INVENTORY_FILE}"
 }
 
+# True when, in every failing run, each job that did not pass ran no step at all.
+runs_never_started() {
+  local slug="$1" run_id="" jobs=""
+  while IFS= read -r run_id; do
+    jobs="$(gh run view "${run_id}" --repo "${slug}" --json jobs 2>/dev/null)" || return 1
+    printf '%s' "${jobs}" | jq -e '
+      [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
+      | length > 0 and all((.steps // []) | length == 0)' >/dev/null || return 1
+  done < <(printf '%s' "$2" | jq -r '.[].databaseId')
+}
+
 PROMPT_TEXT="$(cat "${PROMPT_FILE}")"
 
 printf 'status\trepo_rel\trepo_slug\tbranch\thead_sha\trun_ids\tworkflows\turls\treason\n' > "${INVENTORY_FILE}"
@@ -249,6 +263,7 @@ done < <(
 log "found ${#REPO_DIRS[@]} repositories"
 
 candidate_count=0
+no_runner_count=0
 clean_count=0
 dirty_count=0
 busy_count=0
@@ -264,12 +279,13 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
   repo_rel="${repo#${PORTFOLIO_ROOT}/}"
   log "scan repo       : ${repo_rel}"
 
-  if (( FORCE == 0 )) && [[ -n "$(git -C "${repo}" status --porcelain 2>/dev/null || true)" ]]; then
+  # Discovery only reads GitHub, so an edited or busy checkout is still looked at.
+  if (( FORCE == 0 && DISCOVERY_ONLY == 0 )) && [[ -n "$(git -C "${repo}" status --porcelain 2>/dev/null || true)" ]]; then
     record_inventory "dirty" "${repo_rel}" "-" "-" "-" "-" "-" "-" "worktree not clean"
     dirty_count=$(( dirty_count + 1 ))
     continue
   fi
-  if (( FORCE == 0 )) && busy_reason="$(agentic_checkout_busy "${repo}")"; then
+  if (( FORCE == 0 && DISCOVERY_ONLY == 0 )) && busy_reason="$(agentic_checkout_busy "${repo}")"; then
     record_inventory "busy" "${repo_rel}" "-" "-" "-" "-" "-" "-" "${busy_reason}"
     busy_count=$(( busy_count + 1 ))
     continue
@@ -341,8 +357,17 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
     run_ids="$(printf '%s' "${failing_runs}" | jq -r '[.[].databaseId | tostring] | join(", ")')"
     workflows="$(printf '%s' "${failing_runs}" | jq -r '[.[].workflowName] | join("; ")')"
     urls="$(printf '%s' "${failing_runs}" | jq -r '[.[].url] | join(", ")')"
+    status="candidate"
+    reason="latest default-branch CI is failing"
+    if runs_never_started "${repo_slug}" "${failing_runs}"; then
+      status="no_runner"
+      reason="no failed job ran a single step: runner assignment, not the code"
+      no_runner_count=$(( no_runner_count + 1 ))
+    else
+      candidate_count=$(( candidate_count + 1 ))
+    fi
     record_inventory \
-      "candidate" \
+      "${status}" \
       "${repo_rel}" \
       "${repo_slug}" \
       "${branch}" \
@@ -350,8 +375,7 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
       "${run_ids}" \
       "${workflows}" \
       "${urls}" \
-      "latest default-branch CI is failing"
-    candidate_count=$(( candidate_count + 1 ))
+      "${reason}"
     continue
   fi
 
@@ -374,15 +398,21 @@ ln -sf "${INVENTORY_FILE}" "${LATEST_INVENTORY_LINK}"
 awk -F '\t' 'NR == 1 || $1 == "candidate"' "${INVENTORY_FILE}" > "${CANDIDATE_FILE}"
 ln -sf "${CANDIDATE_FILE}" "${LATEST_CANDIDATE_LINK}"
 
-log "inventory summary: candidate=${candidate_count} clean=${clean_count} dirty=${dirty_count} busy=${busy_count} pending=${pending_count} no_ci=${no_ci_count} skipped=${skipped_count} error=${error_count}"
+# job_guard_notify.py reports the branches that stay red.
+python3 "${REPO_ROOT}/scripts/ci_red.py" --state-dir "${AGENTIC_STATE_DIR}" --record "${INVENTORY_FILE}" \
+  || log "warning: could not record the red branches"
+
+log "inventory summary: candidate=${candidate_count} no_runner=${no_runner_count} clean=${clean_count} dirty=${dirty_count} busy=${busy_count} pending=${pending_count} no_ci=${no_ci_count} skipped=${skipped_count} error=${error_count}"
 
 if (( candidate_count == 0 )); then
   log "no failing default-branch CI detected in clean GitHub repos"
+  agentic_outcome done "nothing to do"
   exit 0
 fi
 
 if (( DISCOVERY_ONLY == 1 )); then
   log "discovery only   : wrote ${CANDIDATE_FILE} and ${INVENTORY_FILE}"
+  agentic_outcome done
   exit 0
 fi
 

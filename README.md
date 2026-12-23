@@ -630,6 +630,11 @@ All unattended agentic jobs in this repo follow the same runtime pattern:
   own ancestors) has its working directory inside it, or when any file Git
   would see (tracked, or untracked and not ignored) changed, or HEAD moved,
   within `AGENTIC_QUIET_SECONDS` (default 900; `0` turns the time check off).
+  Creating a worktree or cloning is not an edit. The Codecov repair works in
+  its own worktrees and does not check this checkout
+- every run records `done`, `deferred`, `skipped` or `failed` under
+  `~/.local/state/traction-control/agent-runs/`. A job with no `done` run for 7
+  days is reported by `job-guard-notify` (`scripts/agent_runs.py` lists them)
   The same check marks individual repositories `busy` in each job's
   inventory so the agent leaves them alone. `--force` skips it;
   `AGENTIC_SKIP_PROCESS_CHECK=1` keeps only the time check
@@ -666,6 +671,13 @@ source edits remain exceptional. Every confirmed finding is nevertheless
 deduplicated into the affected repository's canonical `BACKLOG.md` as a
 `[bug-sweep:YYYY-MM-DD]` pending or completed item. A custom prompt must retain
 the versioned backlog-capture contract marker or the wrapper refuses to run.
+After the agent, `scripts/land_backlog_findings.py` puts each checkout's
+uncommitted `BACKLOG.md` on a `docs/bug-sweep-*` branch, opens a pull request
+and restores the checkout; if that fails the edit stays and the run fails.
+Unless a repository is verified private (registry and GitHub agree), only new
+items marked `[non-security]` that pass a wording screen are published. The rest
+is kept in an owner-only report under the run's `withheld/` directory and named
+in the run log; the screen is a safeguard, not proof that a marked item is safe.
 
 To install the user-level systemd timer through `clockwork`, use:
 
@@ -699,6 +711,9 @@ This writes the current inventory and candidate TSV files under
 `~/.local/share/ci-repair-agentic/` and exits before launching any repair
 agent. It is the preferred first step when separating GitHub Actions discovery
 from broad multi-repo write authority.
+Discovery looks at every checkout, edited or not. A repository red for 3 days
+is reported by `job-guard-notify` (`scripts/ci_red.py`), and a run where no
+failed job ran a step is recorded as `no_runner`, not as a repair candidate.
 
 To render and install the discovery-only timer through `clockwork`, use:
 
