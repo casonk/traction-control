@@ -9,7 +9,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bug_sweep_agentic.sh"
 
 
-def test_a_finding_that_cannot_be_landed_fails_the_run(tmp_path):
+def sweep(tmp_path, entry: str):
     repo = tmp_path / "portfolio" / "app"
     repo.mkdir(parents=True)
     env = {
@@ -30,7 +30,7 @@ def test_a_finding_that_cannot_be_landed_fails_the_run(tmp_path):
     stub = bin_dir / "claude"
     stub.write_text(
         "#!/usr/bin/env bash\n"
-        f'[[ "$*" == *--add-dir* ]] && echo "- [ ] finding" >> "{repo}/BACKLOG.md"\necho ok\n'
+        f'[[ "$*" == *--add-dir* ]] && sed -i "1a - [ ] [bug-sweep:2026-01-01] {entry}" "{repo}/BACKLOG.md"\necho ok\n'
     )
     stub.chmod(0o755)
     env.update(
@@ -44,6 +44,23 @@ def test_a_finding_that_cannot_be_landed_fails_the_run(tmp_path):
          "--portfolio-root", str(tmp_path / "portfolio"), "--log-dir", str(tmp_path / "logs")],
         capture_output=True, text=True, env=env, timeout=120,
     )  # fmt: skip
+    return repo, result
+
+
+def test_a_finding_that_cannot_be_landed_fails_the_run(tmp_path):
+    repo, result = sweep(tmp_path, "off by one [non-security]")
     assert result.returncode == 1, result.stdout + result.stderr
     assert "app: NOT landed" in result.stdout  # no origin to push to
-    assert "finding" in (repo / "BACKLOG.md").read_text()
+    assert "off by one" in (repo / "BACKLOG.md").read_text()
+
+
+def test_a_security_finding_stays_local_and_the_checkout_is_clean(tmp_path):
+    repo, result = sweep(tmp_path, "password is logged")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "app: withheld (public or unverified repository)" in result.stdout
+    status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True)
+    assert status.stdout == ""
+    [report] = (tmp_path / "logs").glob("*/withheld/*.diff")
+    assert "password is logged" in report.read_text()
+    assert report.stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "logs").stat().st_mode & 0o777 == 0o700

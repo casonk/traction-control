@@ -202,6 +202,7 @@ grep -Fq -- "${PROMPT_CONTRACT_MARKER}" "${PROMPT_FILE}" \
   || fail "prompt file is missing required backlog-capture contract: ${PROMPT_CONTRACT_MARKER}"
 
 mkdir -p "${LOG_DIR}"
+chmod 0700 "${LOG_DIR}"  # logs and reports describe findings that may not be public
 LOCK_FILE="${LOG_DIR}/bug-sweep-agentic.lock"
 exec 9>"${LOCK_FILE}"
 if command -v flock >/dev/null 2>&1; then
@@ -222,6 +223,7 @@ LAST_MESSAGE_FILE="${RUN_DIR}/last-message.txt"
 LATEST_LOG_LINK="${LOG_DIR}/latest.log"
 LATEST_OUTPUT_LINK="${LOG_DIR}/latest-output.txt"
 LATEST_INVENTORY_LINK="${LOG_DIR}/latest-inventory.tsv"
+HEADS_FILE="${RUN_DIR}/heads.tsv"
 
 mkdir -p "${RUN_DIR}"
 
@@ -286,6 +288,20 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
     continue
   fi
 
+  reason="clean code-focused repo"
+  if [[ -n "$(git -C "${repo}" status --porcelain 2>/dev/null || true)" ]]; then
+    # --force only. Findings cannot be separated from the edits already there,
+    # so they may be written only where publication is not a concern.
+    if ! python3 "${REPO_ROOT}/scripts/land_backlog_findings.py" --is-private "${repo}"; then
+      record_inventory "dirty" "${local_rel}" "-" "0" "-" "worktree not clean and not verified private"
+      dirty_count=$(( dirty_count + 1 ))
+      repo_index=$(( repo_index + 1 ))
+      continue
+    fi
+    reason="dirty before review"
+  fi
+  printf '%s\t%s\n' "${local_rel}" "$(git -C "${repo}" rev-parse HEAD 2>/dev/null || true)" >> "${HEADS_FILE}"
+
   kind="$(infer_code_kind "${code_files[@]}")"
   sample=("${code_files[@]:0:5}")
   sample_files="$(join_by '; ' "${sample[@]}")"
@@ -295,7 +311,7 @@ while (( repo_index < ${#REPO_DIRS[@]} )); do
     "${kind}" \
     "${#code_files[@]}" \
     "${sample_files}" \
-    "clean code-focused repo"
+    "${reason}"
   candidate_count=$(( candidate_count + 1 ))
   repo_index=$(( repo_index + 1 ))
 done
@@ -373,6 +389,12 @@ run_copilot() {
   "${cmd[@]}"
 }
 
+# The agent must not publish anything itself: git refuses its pushes to GitHub.
+export GIT_CONFIG_COUNT=3
+export GIT_CONFIG_KEY_0="url.disabled://.pushInsteadOf" GIT_CONFIG_VALUE_0="git@github.com:"
+export GIT_CONFIG_KEY_1="url.disabled://.pushInsteadOf" GIT_CONFIG_VALUE_1="https://github.com/"
+export GIT_CONFIG_KEY_2="url.disabled://.pushInsteadOf" GIT_CONFIG_VALUE_2="ssh://git@github.com/"
+
 AGENT_STATUS=0
 agentic_run_with_fallback "${AGENT_OUTPUT_FILE}" "${PROVIDER_REQUESTED}" "${MODEL_REQUESTED}" \
   || AGENT_STATUS=$?
@@ -380,14 +402,15 @@ agentic_run_with_fallback "${AGENT_OUTPUT_FILE}" "${PROVIDER_REQUESTED}" "${MODE
 cat "${AGENT_OUTPUT_FILE}" >> "${LOG_FILE}"
 ln -sf "${AGENT_OUTPUT_FILE}" "${LATEST_OUTPUT_LINK}"
 
-# Findings left uncommitted would make the next jobs skip these checkouts. With
-# --force the candidates may hold the owner's own edits, so nothing is landed.
+unset GIT_CONFIG_COUNT
+
+# Findings left uncommitted would make the next jobs skip these checkouts. Those
+# that may not be published go to an owner-only report instead.
 LAND_STATUS=0
-if (( FORCE == 0 )); then
-  python3 "${REPO_ROOT}/scripts/land_backlog_findings.py" \
-    --root "${PORTFOLIO_ROOT}" --candidates "${CANDIDATE_FILE}" 2>&1 | tee -a "${LOG_FILE}" \
-    || LAND_STATUS=$?
-fi
+python3 "${REPO_ROOT}/scripts/land_backlog_findings.py" \
+  --root "${PORTFOLIO_ROOT}" --candidates "${INVENTORY_FILE}" \
+  --heads "${HEADS_FILE}" --report-dir "${RUN_DIR}/withheld" 2>&1 | tee -a "${LOG_FILE}" \
+  || LAND_STATUS=$?
 
 if (( AGENT_STATUS != 0 )); then
   log "agent exit status: ${AGENT_STATUS}"

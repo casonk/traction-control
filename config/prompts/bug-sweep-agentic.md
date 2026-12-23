@@ -21,6 +21,10 @@ Working rules:
 - Leave each `BACKLOG.md` edit uncommitted: after your run the wrapper puts it on a branch, opens a pull request and
   restores the checkout. Do not commit, branch or push it yourself. The pull request is readable by anyone who can read
   the repository, so describe a risk without exploit steps or private detail.
+- End the first line of a new item with `[non-security]` only when it has nothing to do with security, privacy,
+  credentials, permissions or exposure. When in doubt leave it off: for a public or unverified repository the wrapper
+  publishes only marked items and keeps the rest in an owner-only local report. Never write security detail into any
+  other tracked file, commit message or pull request, and do not commit a security fix.
 - A `BACKLOG.md` update is the expected record of a confirmed finding, not authorization to change source code. Keep all other tracked files untouched unless a small fix is warranted under the rule above.
 - Do not write private repository names or paths into a public control-plane backlog. Put each finding only in the affected repository's own canonical `BACKLOG.md`.
 - Skip any repo that becomes dirty from unrelated or concurrent work while you are reviewing it and mention the skip in the summary. The `BACKLOG.md` and local `CHATHISTORY.md` edits made by this sweep are expected and do not trigger that skip.

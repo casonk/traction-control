@@ -674,6 +674,10 @@ the versioned backlog-capture contract marker or the wrapper refuses to run.
 After the agent, `scripts/land_backlog_findings.py` puts each checkout's
 uncommitted `BACKLOG.md` on a `docs/bug-sweep-*` branch, opens a pull request
 and restores the checkout; if that fails the edit stays and the run fails.
+Unless a repository is verified private (registry and GitHub agree), only new
+items marked `[non-security]` that pass a wording screen are published. The rest
+is kept in an owner-only report under the run's `withheld/` directory and named
+in the run log; the screen is a safeguard, not proof that a marked item is safe.
 
 To install the user-level systemd timer through `clockwork`, use:
 

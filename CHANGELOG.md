@@ -4,6 +4,8 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The bug sweep never publishes security findings for a repository that is not verified private: they stay in an
+  owner-only local report.
 - launchd jobs now get the job guard: deferral when the Mac is busy or thermally throttled, one heavy job at a
   time, and a time limit (untested on a real Mac).
 - The daily audit now reports a `repository.toml` with no topics and a local code of conduct that is not the
