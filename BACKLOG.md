@@ -16,12 +16,16 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
   output is landed rather than left uncommitted.
 - [ ] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
   session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
 
+- [ ] [manual:2026-12-23] **Plan CI artifact uploads.** Decide which repositories publish which artifacts, their retention and
+  the storage cost for private repositories, and what must never be uploaded (local config, personal data, anything
+  public readers should not get). Build it on the change triggers above so unchanged code uploads nothing.
 - [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
   `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
   Have it land its findings through a branch and pull request.
@@ -331,6 +335,10 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Roll out CI change triggers to every repository.** `casonk/.github` provides
+  `change-detection.yml`; repositories with test or install jobs use it, and those with only short lint or validation
+  jobs were left unfiltered, this one included.
 
 - [x] [manual:2026-12-23] **Find why the K3s image refresh could not verify a restored image** — `verify.sh` ran
   once, straight after the rollout, before the service answered. It is now retried.
