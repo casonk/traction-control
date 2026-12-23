@@ -28,7 +28,6 @@ with a `README.md` pointing back here. The item names its id as
   local pool while its controller was scaled to zero. Their queued runs keep them there, because a repository only
   returns to hosted runners when it has none. Check the pool's health before moving, and alert when no tier works.
 
-- [ ] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
   output is landed rather than left uncommitted.
@@ -345,6 +344,7 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Done
 
+- [x] [manual:2026-12-23] **Record change triggers in the CI baseline** so new repositories start with them.
 - [x] [manual:2026-12-23] **Plan CI artifact uploads.** Decided: repositories that build a Python package upload the
   wheel and sdist, and nothing else, through `casonk/.github` `python-build.yml`, only when the packaged files changed,
   kept 14 days. Each is under 0.5 MB, so private-repository storage is small. Script, documentation and vault
