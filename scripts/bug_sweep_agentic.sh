@@ -309,6 +309,7 @@ log "inventory summary: candidate=${candidate_count} dirty=${dirty_count} busy=$
 
 if (( candidate_count == 0 )); then
   log "no clean code repos matched the bug-sweep inventory"
+  agentic_outcome skipped "no clean code repository to review (${dirty_count} dirty, ${busy_count} busy)"
   exit 0
 fi
 

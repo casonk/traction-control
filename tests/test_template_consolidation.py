@@ -31,6 +31,7 @@ def _run(tmp_path: Path, stub_body: str = ""):
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "AGENTIC_SKIP_PROCESS_CHECK": "1",
         "AGENTIC_QUIET_SECONDS": "0",
+        "AGENTIC_STATE_DIR": str(tmp_path / "agent-runs"),
     }
     result = subprocess.run(
         [

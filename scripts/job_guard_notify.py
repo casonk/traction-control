@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import agent_runs  # noqa: E402
 import job_guard as guard  # noqa: E402
 
 CHANNELS = ("signal", "telegram", "gmail")
@@ -221,6 +222,9 @@ def main(argv: list[str] | None = None) -> int:
         dry_run=args.dry_run,
     )
     print("\n".join(report))
+    if not args.dry_run:
+        for line in agent_runs.report():
+            print(line)
     return code
 
 

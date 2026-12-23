@@ -630,6 +630,11 @@ All unattended agentic jobs in this repo follow the same runtime pattern:
   own ancestors) has its working directory inside it, or when any file Git
   would see (tracked, or untracked and not ignored) changed, or HEAD moved,
   within `AGENTIC_QUIET_SECONDS` (default 900; `0` turns the time check off).
+  Creating a worktree or cloning is not an edit. The Codecov repair works in
+  its own worktrees and does not check this checkout
+- every run records `done`, `deferred`, `skipped` or `failed` under
+  `~/.local/state/traction-control/agent-runs/`. A job with no `done` run for 7
+  days is reported by `job-guard-notify` (`scripts/agent_runs.py` lists them)
   The same check marks individual repositories `busy` in each job's
   inventory so the agent leaves them alone. `--force` skips it;
   `AGENTIC_SKIP_PROCESS_CHECK=1` keeps only the time check

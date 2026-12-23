@@ -29,8 +29,6 @@ with a `README.md` pointing back here. The item names its id as
 - [ ] [manual:2026-12-23] **Review the first runs of the revived agent jobs** — template consolidation (next scheduled
   run) and the two-at-a-time Codecov repair batches for merged pull requests: check each does real work and that its
   output is landed rather than left uncommitted.
-- [ ] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
-  session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
 
 - [ ] [manual:2026-12-23] **Stop the bug sweep leaving checkouts dirty** — it appends findings to each repository's
   `BACKLOG.md` and never commits them, so those checkouts are then skipped by the jobs that require a clean tree.
@@ -38,8 +36,6 @@ with a `README.md` pointing back here. The item names its id as
 - [ ] [manual:2026-12-23] **Act on CI discovery results** — the scheduled CI repair job only lists failing
   repositories; a default branch stayed red for 21 days with nothing raised. Alert on, or repair, a candidate that
   persists, and tell a hosted-runner assignment failure apart from a test failure.
-- [ ] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
-  also covers a skipped run, which hid six months of skipped template consolidation.
 
 
 - [ ] [manual:2026-11-29] **K3s image refresh: follow-ups.** Done 2026-11-29: one image was refreshed by hand, verified on its next scheduled run, and the daily timer was installed under the job guard. A full run was watched on 2026-11-30, and the images it held for uncommitted source were redeployed from committed code and refreshed. Left: check the first unattended runs; raise the memory limit if a large rebuild stalls (that run reached the 4 GiB ceiling without a kill); cover the images it reports as unmanaged; add registry garbage collection; decide how third-party image versions are tracked.
@@ -336,6 +332,16 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [manual:2026-12-23] **Alert when a scheduled agent job has done no real work for too long** — exit status 0
+  also covers a skipped run, which hid six months of skipped template consolidation.
+  Done 2026-12-23: `scripts/agent_runs.py` reports a job with no real run for 7 days through the job-guard
+  notifier.
+
+- [x] [manual:2026-12-23] **Treat a deferred agent run as not done** — a deferred run exits 0, an open interactive
+  session in this checkout holds back Codecov batches indefinitely, and a new worktree counts as recently edited.
+  Done 2026-12-23: runs record their outcome (a deferred run is not done), the Codecov repair no longer waits
+  on this checkout, and a new worktree or clone is not a recent edit.
 
 - [x] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
   reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and

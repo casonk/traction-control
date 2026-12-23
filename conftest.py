@@ -31,3 +31,5 @@ def _private_tempdir() -> None:
 
 
 _private_tempdir()
+# Job scripts run by tests must not record their outcomes among the real ones.
+os.environ["AGENTIC_STATE_DIR"] = os.path.join(tempfile.gettempdir(), "agent-runs-tests")

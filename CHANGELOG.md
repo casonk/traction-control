@@ -4,6 +4,9 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- Scheduled agent jobs record whether each run did real work; a job deferred or skipped for 7 days is reported
+  by the job-guard notifier. The Codecov repair no longer waits for an idle control-plane checkout, and a new
+  worktree no longer counts as busy.
 - Add a daily runner access token expiry check (`scripts/runner_token_expiry.py`) that alerts 14 days ahead and
   when GitHub rejects the token. Install with `scripts/install_runner_token_expiry.sh`.
 - Runner failover no longer moves a repository to a pool that cannot take work, returns one stranded there to

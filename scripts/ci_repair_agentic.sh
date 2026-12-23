@@ -101,6 +101,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Discovery is scheduled as its own job.
+(( DISCOVERY_ONLY == 0 )) || AGENTIC_JOB="ci_repair_agentic_discovery"
+
 [[ "${RUN_LIMIT}" =~ ^[0-9]+$ ]] || fail "--run-limit must be a non-negative integer"
 command -v git >/dev/null 2>&1 || fail "git not found"
 command -v gh >/dev/null 2>&1 || fail "gh not found"
@@ -378,11 +381,13 @@ log "inventory summary: candidate=${candidate_count} clean=${clean_count} dirty=
 
 if (( candidate_count == 0 )); then
   log "no failing default-branch CI detected in clean GitHub repos"
+  agentic_outcome done "nothing to do"
   exit 0
 fi
 
 if (( DISCOVERY_ONLY == 1 )); then
   log "discovery only   : wrote ${CANDIDATE_FILE} and ${INVENTORY_FILE}"
+  agentic_outcome done
   exit 0
 fi
 

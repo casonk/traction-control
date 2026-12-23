@@ -270,6 +270,7 @@ log "inventory summary: has_refs=${has_refs_count} missing_refs=${missing_refs_c
 
 if (( candidate_count == 0 )); then
   log "no repos matched the refs audit inventory"
+  agentic_outcome skipped "no repository to audit (${dirty_count} dirty, ${busy_count} busy)"
   exit 0
 fi
 
