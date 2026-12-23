@@ -16,6 +16,11 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-23] **Replace the expired self-hosted runner access token.** GitHub rejects it, so local K3s CI for
+  private repositories is down. Create a fine-grained token with Administration read and write, save it to the token
+  file in `docs/self-hosted-github-runners.md`, then an agent can update the runner secrets and resume the listeners.
+  **Requires human:** creating the token on GitHub.
+
 - [ ] [manual:2026-12-23] **Warn before the runner access token expires** — it expired and local K3s CI stopped; GitHub
   reports the expiry date in the `github-authentication-token-expiration` response header. Check it on a timer and
   alert with time to spare.
