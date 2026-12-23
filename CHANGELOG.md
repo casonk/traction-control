@@ -10,6 +10,10 @@ All notable changes to `traction-control` are documented here.
   counts when it accounts for every commit on the branch, `gh` is asked about the repository itself on fork checkouts,
   and a weekly agent (`scripts/branch_review_agentic.sh`) settles what the purge cannot, after bundling each branch.
   `repo_settings.py` turns on delete-branch-on-merge.
+- Runner failover no longer blames the previous pool's runs on the new one, re-runs a cancelled run only once it has
+  finished (retrying a refused re-run), and records each move as it happens, so a `gh` timeout cannot strand a
+  repository on a fallback pool.
+- Repo mail delivers a file re-sent to a second repository, and `send` refuses names the router never picks up.
 - Codecov coverage repair now also handles pull requests that merged before it could reach them: a few at a time, it adds
   the tests in a new pull request. The monitor names the repository when opening its backlog pull request, which failed
   silently on fork checkouts, and retries a failed one.

@@ -356,8 +356,11 @@ hosted  ->  azure  ->  local        (azure only for a repository with a recorded
 
 - **Stuck** means a run queued for 10 minutes (`--stuck-minutes`), or a run refused at once in the last 30 minutes
   (`startup_failure`, or a failure within 15 seconds), which is how an exhausted allowance or a payment problem
-  appears. An unreadable run list never moves anything.
-- A stuck repository moves one step down, its stuck runs are cancelled and re-run on the new pool, and the pool it was
+  appears. Both are timed from the later of the repository's last move and the run's latest attempt. An unreadable run
+  list or a `gh` timeout never moves anything.
+- A run is re-run only once its cancellation finishes. Until then, or while GitHub refuses the re-run, it stays pending
+  in the state file; each tick retries, logs the failure, and gives up after 24 hours.
+- A stuck repository moves one step down, its stuck, refused and other queued runs are re-run on the new pool, and the pool it was
   stuck on is skipped by every repository for `--cooldown-minutes` (120) so each one does not have to wait through it.
   If the re-run is stuck too, the next tick moves it again; with nothing healthy left it stays and says so.
 - After the cooldown, a moved repository goes back to hosted once it has nothing queued or running.

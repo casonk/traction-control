@@ -9,9 +9,18 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import runner_failover as fo  # noqa: E402
+
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr(fo, "POLL_SECONDS", 0, raising=False)
+
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
 SLUG = "o/alpha"
@@ -44,9 +53,20 @@ class FakeGh:
         self.variables = dict(variables or {})
         self.runs = runs or {}
         self.fail_runs = False
+        self.slow_cancel = False  # cancellation accepted, run not finished yet
+        self.reject_rerun = False
+        self.time_out: str | None = None  # a slug whose calls time out
         self.mutations: list[list[str]] = []
 
+    def _run(self, slug: str, run_id: str) -> dict | None:
+        return next((r for r in self.runs.get(slug, []) if str(r["databaseId"]) == run_id), None)
+
     def __call__(self, cmd: list[str]) -> subprocess.CompletedProcess:
+        if self.time_out and any(self.time_out in part for part in cmd):
+            raise subprocess.TimeoutExpired(cmd, 60)
+        if cmd[:3] == ["gh", "run", "view"]:
+            run = self._run(cmd[cmd.index("--repo") + 1], cmd[3])
+            return result(json.dumps(run)) if run else result(rc=1, err="HTTP 404")
         if cmd[:2] == ["gh", "api"]:
             slug = "/".join(cmd[2].split("/")[1:3])
             if slug in self.variables:
@@ -62,6 +82,16 @@ class FakeGh:
             self.variables[slug] = cmd[cmd.index("--body") + 1]
         elif cmd[:3] == ["gh", "variable", "delete"]:
             self.variables.pop(slug, None)
+        elif cmd[:3] == ["gh", "run", "cancel"]:
+            run = self._run(slug, cmd[3])
+            if run and run["status"] == "completed":
+                return result(rc=1, err="cannot cancel a completed run")
+            if run and not self.slow_cancel:
+                run.update(status="completed", conclusion="cancelled")
+        elif cmd[:3] == ["gh", "run", "rerun"]:
+            run = self._run(slug, cmd[3])
+            if self.reject_rerun or (run and run["status"] != "completed"):
+                return result(rc=1, err="run cannot be rerun")
         return result()
 
 
@@ -208,3 +238,132 @@ def test_dry_run_changes_nothing(tmp_path):
     assert gh.mutations == []
     assert not (tmp_path / "failover.json").exists()
     assert lines[0].startswith("would move alpha to local")
+
+
+def later(minutes: float) -> datetime:
+    return NOW + timedelta(minutes=minutes)
+
+
+def reruns(gh: FakeGh, run_id: int) -> int:
+    return gh.mutations.count(["gh", "run", "rerun", str(run_id), "--repo", SLUG])
+
+
+def test_a_requeued_run_is_timed_from_the_move_not_its_creation(tmp_path):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    gh.runs[SLUG] = [run_row(7, "queued", 25)]  # re-run keeps createdAt
+    assert fo.tick([SLUG], args(tmp_path), gh, later(5)) == []
+    assert gh.variables[SLUG] == "alpha-azure"
+    lines = fo.tick([SLUG], args(tmp_path), gh, later(11))  # still no runner: azure is at fault now
+    assert "moved alpha to local" in lines[0]
+
+
+def test_a_refused_run_from_the_previous_pool_is_not_blamed_on_the_new_one(tmp_path):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(runs={SLUG: [run_row(5, "completed", 4, "startup_failure", took=2)]})
+    gh.reject_rerun = True
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    fo.tick([SLUG], args(tmp_path), gh, later(5))
+    assert gh.variables[SLUG] == "alpha-azure"
+
+
+def test_a_re_run_refused_on_the_new_pool_is_detected_by_its_latest_attempt(tmp_path):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(variables={SLUG: "alpha-azure"})
+    fo.save_state(tmp_path, {"repos": {SLUG: {"pool": "azure", "since": iso(20)}}, "unhealthy": {}})
+    row = run_row(5, "completed", 90, "failure", took=87 * 60 + 3)
+    row["startedAt"] = iso(3)
+    gh.runs[SLUG] = [row]
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert gh.variables[SLUG] == "alpha-ci"
+
+
+def test_every_queued_run_is_requeued_when_the_repository_moves(tmp_path):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25), run_row(8, "queued", 2)]})
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert reruns(gh, 7) == 1 and reruns(gh, 8) == 1
+
+
+def test_a_run_still_cancelling_is_re_run_on_a_later_tick(tmp_path):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.slow_cancel = True
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert reruns(gh, 7) == 0
+    gh.runs[SLUG][0].update(status="completed", conclusion="cancelled")
+    lines = fo.tick([SLUG], args(tmp_path), gh, later(5))
+    assert reruns(gh, 7) == 1
+    assert any("re-queued" in line for line in lines)
+    fo.tick([SLUG], args(tmp_path), gh, later(10))
+    assert reruns(gh, 7) == 1
+
+
+def test_a_rejected_re_run_is_logged_and_retried_then_abandoned(tmp_path):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.reject_rerun = True
+    lines = fo.tick([SLUG], args(tmp_path), gh, NOW)
+    assert any(line.startswith("error:") and "7" in line for line in lines)
+    gh.reject_rerun = False
+    fo.tick([SLUG], args(tmp_path), gh, later(5))
+    assert reruns(gh, 7) == 2
+    assert state(tmp_path)["pending"] == {}
+
+    other = tmp_path / "giving-up"
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.reject_rerun = True
+    fo.tick([SLUG], args(other), gh, NOW)
+    lines = fo.tick([SLUG], args(other), gh, later(25 * 60))
+    assert any("giving up" in line for line in lines)
+    assert state(other)["pending"] == {}
+
+
+def test_a_run_someone_else_re_ran_is_not_cancelled_again(tmp_path):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.slow_cancel = True
+    fo.tick([SLUG], args(tmp_path), gh, NOW)
+    gh.mutations.clear()
+    gh.runs[SLUG][0].update(status="in_progress", attempt=2)
+    fo.tick([SLUG], args(tmp_path), gh, later(5))
+    assert gh.mutations == []
+    assert state(tmp_path)["pending"] == {}
+
+
+def test_a_timeout_on_one_repository_keeps_the_earlier_moves(tmp_path):
+    other = "o/beta"
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+    gh.time_out = other
+    lines = fo.tick([SLUG, other], args(tmp_path), gh, NOW)
+    assert state(tmp_path)["repos"][SLUG]["pool"] == "local"
+    assert any(line.startswith("error:") and "beta" in line for line in lines)
+
+
+@pytest.mark.parametrize("applied", [True, False])
+def test_a_move_that_times_out_is_still_tracked(tmp_path, applied):
+    enroll_azure(tmp_path, SLUG)
+    gh = FakeGh(variables={SLUG: "alpha-azure"}, runs={SLUG: [run_row(1, "queued", 30)]})
+    fo.save_state(tmp_path, {"repos": {SLUG: {"pool": "azure", "since": iso(40)}}, "unhealthy": {}})
+
+    def runner(cmd):
+        if cmd[:3] == ["gh", "variable", "set"]:
+            if applied:
+                gh(cmd)
+            raise subprocess.TimeoutExpired(cmd, 60)
+        return gh(cmd)
+
+    fo.tick([SLUG], args(tmp_path), runner, NOW)
+    gh.runs[SLUG] = []
+    fo.tick([SLUG], args(tmp_path), gh, later(5))
+    assert state(tmp_path)["repos"][SLUG]["pool"] == ("local" if applied else "azure")
+
+
+def test_a_refused_move_leaves_the_state_as_it_was(tmp_path):
+    gh = FakeGh(runs={SLUG: [run_row(7, "queued", 25)]})
+
+    def runner(cmd):
+        return result(rc=1, err="HTTP 403") if cmd[:3] == ["gh", "variable", "set"] else gh(cmd)
+
+    lines = fo.tick([SLUG], args(tmp_path), runner, NOW)
+    assert lines[0].startswith("error:")
+    assert state(tmp_path)["repos"] == {}
+    assert gh.mutations == []

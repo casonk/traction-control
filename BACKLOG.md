@@ -16,37 +16,6 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
-- [ ] [bug-sweep:2026-12-22] **Medium: runner failover blames runs from the previous pool on the new one.**
-  `health` in `scripts/runner_failover.py` judges every listed run by `createdAt` and ignores when the repository
-  moved (`state["repos"][slug]["since"]`). GitHub keeps `createdAt` when a run is re-run, so a queued run re-queued
-  onto Azure is already older than `--stuck-minutes` at the next five-minute tick: Azure is marked unhealthy and the
-  repository moves to local, before a deallocated VM has had a fair chance to start. A refused run that stays listed
-  (its re-run failed) does the same for 30 minutes. Reproduced with the test suite's fake `gh`. Time queued and
-  refused runs from the later of the move and the run's latest attempt (`startedAt`, checked against what GitHub
-  reports for a queued re-run), and add a two-tick test.
-- [ ] [bug-sweep:2026-12-22] **Medium: runner failover reports a move even when re-queuing fails.** `requeue` in
-  `scripts/runner_failover.py` calls `gh run cancel` and then `gh run rerun` at once and ignores both results.
-  Cancellation is asynchronous and GitHub refuses to re-run a run that has not finished, so a stuck run can end up
-  cancelled and never run again, while the journal only says the repository moved. The ignored failure is reproduced
-  with a fake `gh`; the refusal itself was not exercised against GitHub. Wait for the run to complete before
-  re-running, keep pending re-runs in state for the next tick, log failures, and test a rejected re-run.
-- [ ] [bug-sweep:2026-12-22] **Medium: one `gh` timeout can strand a repository on a fallback pool.** `tick` in
-  `scripts/runner_failover.py` saves `failover.json` only after the loop, and `run` in `scripts/runner_pool.py` raises
-  `subprocess.TimeoutExpired`, which nothing catches. A timeout on a later repository discards the record of earlier
-  moves, so those repositories look hand-pinned and are never returned to hosted. Reproduced with a fake `gh`. Save
-  state after each move, treat a timeout as that repository's error, and add a test.
-- [ ] [bug-sweep:2026-12-09] **Medium: repo mail drops a re-send of the same file to a second repository.** The
-  router recognises a delivery by sender, file name and content only (`scripts/repo_mail_router.py`, `key` in
-  `route`), so after `send report.md --to A`, a later `send report.md --to B` from the same checkout is filed under
-  `.outbox/sent/` as "same content as an earlier delivery". B receives nothing and the run exits 0, although `send`
-  reported it as queued for B. The new route file also replaces the earlier one beside the sent copy. Reproduced
-  with synthetic repositories. For addressed outbox items, include the destination in the duplicate check, and add a
-  two-recipient test.
-- [ ] [bug-sweep:2026-12-09] **Low: `repo_mail.py send` queues names the router never picks up.** A dotfile or a
-  name with a partial-upload suffix (`.editorconfig`, `dump.tmp`) is copied to the outbox and reported as queued
-  (`send` in `scripts/repo_mail.py`), but `pending` in `scripts/repo_mail_router.py` skips it through
-  `ignored_name`. It is never delivered, and neither `run` nor `status` mentions it. Reproduced with synthetic
-  repositories. Refuse such names in `send` (the reserved name `sent` needs the same check), and add a test.
 
 - [ ] [manual:2026-11-30] **Report files a dataset backup could not list.** `state_dataset_backup.collect` skips a file it
   cannot `lstat` and `os.walk` ignores an unreadable directory, so both backup engines can leave files out and still
@@ -345,6 +314,13 @@ with a `README.md` pointing back here. The item names its id as
 ## In Progress
 
 ## Done
+
+- [x] [bug-sweep:2026-12-09] **Medium: repo mail drops a re-send of the same file to a second repository.** Done 2026-12-23: the duplicate check and delivery id of addressed items include the destination.
+- [x] [bug-sweep:2026-12-09] **Low: `repo_mail.py send` queues names the router never picks up.** Done 2026-12-23: `send` refuses them.
+
+- [x] [bug-sweep:2026-12-22] **Medium: runner failover blames runs from the previous pool on the new one.** Done 2026-12-23: runs are timed from the later of the move and the latest attempt, and every queued run is re-queued on a move.
+- [x] [bug-sweep:2026-12-22] **Medium: runner failover reports a move even when re-queuing fails.** Done 2026-12-23: a run is re-run once completed, stays pending in state until then, and failures are logged.
+- [x] [bug-sweep:2026-12-22] **Medium: one `gh` timeout can strand a repository on a fallback pool.** Done 2026-12-23: each move is saved as it happens and a timeout is that repository's error.
 
 - [x] [manual:2026-11-10] **Pre-commit hooks that failed on unmodified main in a worktree.** Done
   2026-11-14 in #140: the site tests point `PORTFOLIO_THEMES_LOCAL` at a file that is not there, and the

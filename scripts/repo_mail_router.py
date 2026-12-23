@@ -11,6 +11,7 @@ folder, ``.outbox/sent/`` in a repository), so an interrupted run loses nothing.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import stat
@@ -33,13 +34,17 @@ def _reserved(source: Source) -> set[str]:
     return {SORTED, *(name.casefold() for name in source.reserved)}
 
 
+def never_routed(source: Source, name: str) -> bool:
+    """Whether the router passes over a top-level entry of this name."""
+    skip = _reserved(source) | ({SENT} if source.name.startswith("outbox:") else set())
+    return common.ignored_name(name) or name.casefold() in skip or name.endswith(SIDECAR)
+
+
 def pending(source: Source) -> list[Path]:
     """Top-level deliveries waiting in a drop folder or an outbox."""
-    skip = _reserved(source) | ({SENT} if source.name.startswith("outbox:") else set())
     found = []
     for entry in sorted(source.path.iterdir()):
-        name = entry.name
-        if common.ignored_name(name) or name.casefold() in skip or name.endswith(SIDECAR):
+        if never_routed(source, entry.name):
             continue
         mode = entry.lstat().st_mode
         if stat.S_ISREG(mode) or stat.S_ISDIR(mode):
@@ -119,6 +124,22 @@ def explicit_route(source: Source, path: Path, repos: dict[str, Repo]) -> dict |
         "summary": common.clean(value.get("note"), 300),
         "reason": "addressed by the sender",
     }
+
+
+def earlier_delivery(routed: dict, key: str, destination: str) -> tuple[str, dict | None]:
+    """The record key for this content and its record, or None when it has not been delivered.
+
+    ``key`` names the source and content. Content addressed to ``destination`` counts as delivered
+    only if it went there; unaddressed content counts if it went anywhere.
+    """
+    own = f"{key}>{destination}" if destination else key
+    if own in routed:
+        return own, routed[own]
+    for other, record in routed.items():
+        if other == key or other.startswith(f"{key}>"):
+            if not destination or record["destination"] == destination:
+                return other, record
+    return own, None
 
 
 def delivery_id(fingerprint: str, now: float) -> str:
@@ -223,8 +244,9 @@ def route(
                     log(f"{label}: still changing; waiting")
                     continue
                 print_ = common.fingerprint(path, settings.max_files)
-                key = f"{source.name}:{print_}"
-                known = routed.get(key)
+                addressed = explicit_route(source, path, repos)
+                wanted = addressed["destination"] if addressed else ""
+                key, known = earlier_delivery(routed, f"{source.name}:{print_}", wanted)
                 if known and known["location"] == path.name:
                     continue  # already delivered; it could not be moved out of the way
                 limit = settings.max_delivery_mb * 1024 * 1024
@@ -246,7 +268,7 @@ def route(
                     log(f"{label}: same content as an earlier delivery; filed without routing")
                     continue
                 if known is None:
-                    decision = explicit_route(source, path, repos)
+                    decision = addressed
                     if decision is None:
                         content = common.describe(path, settings, settings.max_excerpt_chars)
                         system = (common.PROMPT_DIR / "repo-mail-router.md").read_text("utf-8")
@@ -279,7 +301,13 @@ def route(
                         )
                         continue
                     known = {
-                        "id": delivery_id(print_, now),
+                        # Each addressee of the same content gets its own inbox and sent folder.
+                        "id": delivery_id(
+                            hashlib.sha256(f"{print_}>{wanted}".encode()).hexdigest()[:16]
+                            if wanted
+                            else print_,
+                            now,
+                        ),
                         "name": path.name,
                         "source": source.name,
                         "destination": decision["destination"],
