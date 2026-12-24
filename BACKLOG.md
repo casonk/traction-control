@@ -25,6 +25,19 @@ with a `README.md` pointing back here. The item names its id as
   **Requires human:** approve and run garbage collection on the live image registry, and decide how
   third-party image versions are tracked.
 
+- [ ] [manual:2026-12-23] **History rewrite index: what still needs rewriting, per repository.** Scanned 2026-12-23
+  over published `main` and tags; other branches, `refs/pull/*` and pull-request text were not scanned.
+  - AI attribution trailers added since the 2026-10-15 rewrite, public repositories (commits): archility 2,
+    bit-byte-block 1, clockwork 3, crew-chief 8, fedora-debugg 12, intake 1, magneto 3, nordility 3, pit-box 1,
+    portfolio-manual 1, pushshift_python 1, session-control 8, short-circuit 2, snowbridge 5, tachometer 17,
+    tradility 1, traction-control 5, university-coursework 1. Four private repositories have them too.
+  - Private repository names in public history: counted per repository in the local index only, because listing the
+    places here would point to them. This is the inventory step of the 2026-11-29 item below.
+  - Rewrite once per repository for both, then include the old commits in the GitHub Support request below. Rescan
+    just before rewriting.
+  **Requires human:** approve the rewrites.
+  attachment: history-rewrite-index
+
 - [ ] [manual:2026-11-29] **Ask GitHub Support to purge private repository names from public past commits.** The
   2026-11-20 item below covers only what that history rewrite left behind. A name that a later commit removed from a
   current file is still in public history. Left: inventory every public repository's file history, commit messages and
