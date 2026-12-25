@@ -135,13 +135,13 @@ with a `README.md` pointing back here. The item names its id as
   software-emulated QEMU or run workflow jobs on the Fedora host as a substitute.
   **Requires human:** firmware access at the machine and `sudo`.
 
-- [ ] [manual:2026-10-30] **Move the Clockwork pages onto the system theme tokens.**
+- [x] [manual:2026-10-30] **Move the Clockwork pages onto the system theme tokens.**
   Clockwork's templates each carry their own copy of the Midnight values. Replace
   them with the `var(--token)` names from `themes/portfolio-theme.css`, include the
   switcher, and add the vendored-copy parity test `crew-chief` uses. Other web
   surfaces (wiring-harness inventory, session-control, snowbridge pages) follow.
-  **Other repository:** `clockwork` (no template links `portfolio-theme.css` yet), then the other web
-  repositories.
+  Done, verified 2026-12-25: every Clockwork page loads the theme and tests require tokens;
+  session-control and snowbridge follow it, and the wiring-harness PIN pages use it with fallbacks.
 
 - [x] [manual:2026-10-28] **Disposition intake's private-name disclosure findings.**
   The portfolio audit flags four indexed files in intake on its current main (an
