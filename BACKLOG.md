@@ -143,13 +143,14 @@ with a `README.md` pointing back here. The item names its id as
   **Other repository:** `clockwork` (no template links `portfolio-theme.css` yet), then the other web
   repositories.
 
-- [ ] [manual:2026-10-28] **Disposition intake's private-name disclosure findings.**
+- [x] [manual:2026-10-28] **Disposition intake's private-name disclosure findings.**
   The portfolio audit flags four indexed files in intake on its current main (an
   email module and its test whose names match a private repository as a path
   segment, the settings example, and the changelog). Decide per file whether to
   rename, reword, or record the ordinary-word use as intended; do not weaken the
   audit.
   **Other repository:** `intake`, with the owner's choice per file.
+  Done 2026-12-25: the disclosure audit passes on intake's current main.
 
 - [ ] [manual:2026-10-23] **Re-enable GitHub Actions after billing and batch safeguards are ready.**
   Restore the per-repository Actions settings from the local attachment and
