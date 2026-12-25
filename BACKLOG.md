@@ -325,12 +325,14 @@ with a `README.md` pointing back here. The item names its id as
   from Xcode/Keychain and the paths wired into the install invocation.
   **Requires human:** a paid Apple Developer certificate.
 
-- [ ] [manual:2026-06-11] Add post-refresh archive hooks to the private data
+- [x] [manual:2026-06-11] Add post-refresh archive hooks to the private data
   application identified in the ignored lifecycle plan so its existing
   `manage_storage_archives.py auto` coverage runs after successful
   scheduled/manual data refreshes, not only when disk pressure crosses the
   configured high watermark.
   **Other repository:** the private data application's own repository.
+  Done 2026-12-25: the weekly refresh compresses its debug output every time; caches and profiles stay on the
+  disk threshold, because logins use them between refreshes.
 
 - [ ] [manual:2026-06-11] Decide and implement the post-refresh pruning policy
   for `research-repos/zillow-public-data`: the existing archive tool currently
