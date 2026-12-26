@@ -190,6 +190,19 @@ tags (direct access, no Caddy) tokens are undefined and the page falls back to t
 defaults, so keep the tags in every page head. A test in each repository keeps literal colours
 out of its CSS (see crew-chief's `tests/test_theme.py`).
 
+## One content width
+
+Text boxes, tables, cards and media grids on a page share one column, so their left and right edges line up. This
+applies to every page served under the portfolio top bar.
+
+- Set the width once, on the page's content container (`main { max-width: 70rem; margin: 0 auto; }`), not per block.
+- Blocks fill that column: tables are `width: 100%` (never `auto`), and quotes, callouts and boxed text have no side
+  margins of their own. Lists holding boxes drop their indent.
+- A table too wide for the column scrolls inside a full-width wrapper (`overflow-x: auto`); it does not widen the page.
+  Let long labels wrap before resorting to scrolling.
+- Small controls (dropdowns, buttons), popups and dialogs keep their natural size.
+- Check a change by comparing the rendered widths of those blocks at a desktop and a phone width.
+
 ## Deploying pages with less tooling
 
 A page asks for the same `/_portfolio/*` files whether or not the shared Caddy or Clockwork is
