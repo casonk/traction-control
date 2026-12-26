@@ -249,7 +249,7 @@ popup with a close button, not only in a notice at the top of the page, which is
 - It never blocks the page: no backdrop, a bounded height that scrolls, and theme tokens for its colours.
 - Show nothing when there is nothing to report. A top-of-page notice may stay as well.
 
-`snow-chains` (`src/snow_chains/render.py`) and Clockwork's finances page are the reference implementations.
+Clockwork's finances page is a reference implementation.
 
 ## Portfolio Sites
 
