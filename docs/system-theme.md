@@ -195,7 +195,9 @@ out of its CSS (see crew-chief's `tests/test_theme.py`).
 Text boxes, tables, cards and media grids on a page share one column, so their left and right edges line up. This
 applies to every page served under the portfolio top bar.
 
-- Set the width once, on the page's content container (`main { max-width: 70rem; margin: 0 auto; }`), not per block.
+- The width is `70rem` on every page, set once on the page's content container
+  (`main { box-sizing: border-box; max-width: 70rem; margin: 0 auto; }`), not per block. Full-width data dashboards
+  and full-screen apps are the exception.
 - Blocks fill that column: tables are `width: 100%` (never `auto`), and quotes, callouts and boxed text have no side
   margins of their own. Lists holding boxes drop their indent.
 - A table too wide for the column scrolls inside a full-width wrapper (`overflow-x: auto`); it does not widen the page.

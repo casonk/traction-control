@@ -18,6 +18,8 @@ with a `README.md` pointing back here. The item names its id as
 
 - [ ] [manual:2026-12-26] **Give Clockwork's pages one content width.** Its templates set many different `max-width`
   values. Apply [One content width](docs/system-theme.md#one-content-width) and check each page at desktop and phone width.
+  Done 2026-12-26: applied to its templates and merged. Left: check each page at desktop and phone width once the
+  running service has the change, and give any page added since the same width.
 
 - [ ] [manual:2026-12-23] **Replace the expired self-hosted runner access token.** GitHub rejects it, so local K3s CI for
   private repositories is down. Create a fine-grained token with Administration read and write, save it to the token
