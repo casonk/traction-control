@@ -239,6 +239,18 @@ tests that its copies match the source. Services behind the shared Caddy get the
 top bar with `<script src="/_portfolio/chrome.js" defer></script>`. See
 [the system theme guide](docs/system-theme.md).
 
+## Problem Popups
+
+A web page or generated report that shows data must raise failed collections, missing history and out-of-date data in a
+popup with a close button, not only in a notice at the top of the page, which is off screen once the reader scrolls.
+
+- Name each failed source or missing period; a bare count does not say what to fix.
+- A closed popup stays closed for the browser tab until what it says changes.
+- It never blocks the page: no backdrop, a bounded height that scrolls, and theme tokens for its colours.
+- Show nothing when there is nothing to report. A top-of-page notice may stay as well.
+
+`snow-chains` (`src/snow_chains/render.py`) and Clockwork's finances page are the reference implementations.
+
 ## Portfolio Sites
 
 Web pages must work with whatever tooling is present. A repository asks for the same
