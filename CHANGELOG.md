@@ -4,6 +4,7 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The system theme guide requires pages under the top bar to give text boxes and tables one shared width.
 - The bug sweep never publishes security findings for a repository that is not verified private: they stay in an
   owner-only local report.
 - launchd jobs now get the job guard: deferral when the Mac is busy or thermally throttled, one heavy job at a

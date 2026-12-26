@@ -16,6 +16,9 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-26] **Give Clockwork's pages one content width.** Its templates set many different `max-width`
+  values. Apply [One content width](docs/system-theme.md#one-content-width) and check each page at desktop and phone width.
+
 - [ ] [manual:2026-12-23] **Replace the expired self-hosted runner access token.** GitHub rejects it, so local K3s CI for
   private repositories is down. Create a fine-grained token with Administration read and write, save it to the token
   file in `docs/self-hosted-github-runners.md`, then an agent can update the runner secrets and resume the listeners.
