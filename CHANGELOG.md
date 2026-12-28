@@ -4,6 +4,7 @@ All notable changes to `traction-control` are documented here.
 
 ## Unreleased
 
+- The shared content width in the system theme guide is now 90rem on desktop (was 70rem).
 - The system theme guide requires pages under the top bar to give text boxes and tables one shared width,
   70rem on every page.
 - The bug sweep never publishes security findings for a repository that is not verified private: they stay in an
