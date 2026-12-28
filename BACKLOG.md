@@ -16,6 +16,12 @@ with a `README.md` pointing back here. The item names its id as
 
 ## Pending
 
+- [ ] [manual:2026-12-28] **Restore macOS checks on EC2 Mac instances.** GitHub's hosted macOS runners were often
+  never assigned, so macOS is out of the reusable install check's default matrix, out of one private repository's CI,
+  and Clockwork's Safari workflow is run by hand. Run these on EC2 Mac instances, then restore all three. Price this
+  first: an EC2 Mac dedicated host is billed for at least 24 hours per allocation. A public repository needs ephemeral,
+  isolated runners before a self-hosted Mac takes its pull requests.
+
 - [ ] [manual:2026-12-26] **Give Clockwork's pages one content width.** Its templates set many different `max-width`
   values. Apply [One content width](docs/system-theme.md#one-content-width) and check each page at desktop and phone width.
   Done 2026-12-26: applied to its templates and merged. Done 2026-12-27: one shared variable at 90rem, live, checked
