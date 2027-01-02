@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
@@ -18,6 +19,40 @@ LIMITS = guard.Limits()
 HEAVY = guard.UnitPolicy("heavy", "3h")
 LIGHT = guard.UnitPolicy("light", "15min")
 EXEMPT = guard.UnitPolicy("exempt", None)
+
+
+class CheckoutPriorityTests(unittest.TestCase):
+    def test_bug_sweep_uses_its_own_history(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            guard.os.environ, {"AGENTIC_STATE_DIR": tmp}
+        ):
+            root = Path(tmp)
+            (root / "bug_sweep_agentic.tsv").write_text("1\tdeferred\tbusy\n" * 3)
+            self.assertEqual(guard.priority(guard.read_state(root, "bug-sweep-agentic.service")), 3)
+            self.assertEqual(guard.priority(guard.read_state(root, "template-consolidation-agentic.service")), 0)
+
+    def test_busy_runs_age_across_admissions_until_review_finishes(self) -> None:
+        unit = "template-consolidation-agentic.service"
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(
+            guard.os.environ, {"AGENTIC_STATE_DIR": tmp}
+        ):
+            root = Path(tmp)
+            history = root / "template_consolidation_agentic.tsv"
+            history.write_text("0\tdone\t\n")
+            for count in range(1, 5):
+                with history.open("a") as out:
+                    out.write(f"{count}\tdeferred\tbusy\n")
+                guard.write_state(root, unit, None)
+                self.assertEqual(guard.priority(guard.read_state(root, unit)), count)
+            guard.write_state(root, unit, {"carried": 2})
+            state = guard.read_state(root, unit)
+            self.assertEqual(guard.priority(state), 6)
+            self.assertEqual(guard.guard_deferrals(state), 2)
+            self.assertTrue(guard.has_priority(state, LIMITS, budgeted=True))
+            self.assertEqual(guard.priority(guard.read_state(root, "other.service")), 0)
+            with history.open("a") as out:
+                out.write("5\tdone\t\n")
+            self.assertEqual(guard.priority(guard.read_state(root, unit)), 2)
 
 
 class DecideTests(unittest.TestCase):
