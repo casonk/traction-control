@@ -2642,3 +2642,5 @@ Fixing only the user gsettings is insufficient — the machine will still suspen
   start their own server with a private socket (`tmux -L <name>`) and stop it afterwards.
 - A manifest that writes `%h/git/...` installs a unit that cannot start on a host whose checkouts live elsewhere, and
   `systemctl enable` still succeeds. After installing a unit, run it once and read its result.
+
+- When a scheduled review can defer after admission, include those recorded outcomes in scheduling priority. Clearing the guard state at service start can otherwise erase credit before the review checks its checkout.

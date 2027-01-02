@@ -362,7 +362,11 @@ def followed_by_ecu(unit_dir: Path, unit: str) -> bool:
 
 
 def priority(state: dict) -> int:
-    """Deferrals since the job last started, including those of dropped triggers."""
+    """Pending guard deferrals plus checkout deferrals since the last review."""
+    return guard_deferrals(state) + int(state.get("checkout_deferrals", 0))
+
+
+def guard_deferrals(state: dict) -> int:
     return int(state.get("deferrals", 0)) + int(state.get("carried", 0))
 
 
@@ -436,9 +440,31 @@ def _state_path(state_dir: Path, unit: str) -> Path:
 
 
 def read_state(state_dir: Path, unit: str) -> dict:
+    state = {}
     with contextlib.suppress(Exception):
-        return json.loads(_state_path(state_dir, unit).read_text(encoding="utf-8"))
-    return {}
+        state = json.loads(_state_path(state_dir, unit).read_text(encoding="utf-8"))
+    if unit in {"template-consolidation-agentic.service", "bug-sweep-agentic.service"}:
+        # Admission clears guard state before the service checks its checkout.
+        # The job's outcome history survives that boundary, including restarts.
+        outcomes = Path(
+            os.environ.get("AGENTIC_STATE_DIR", STATE_HOME / "traction-control/agent-runs")
+        )
+        job = unit.removesuffix(".service").replace("-", "_")
+        history = outcomes / f"{job}.tsv"
+        count = 0
+        with contextlib.suppress(OSError):
+            lines = history.read_text(encoding="utf-8", errors="replace").splitlines()
+            for line in reversed(lines):
+                fields = line.split("\t", 2)
+                if len(fields) < 2:
+                    continue
+                if fields[1] == "done":
+                    break
+                if fields[1] == "deferred":
+                    count += 1
+        if count:
+            state["checkout_deferrals"] = count
+    return state
 
 
 def write_state(state_dir: Path, unit: str, state: dict | None) -> None:
@@ -543,7 +569,7 @@ def check(
             state_dir,
             unit,
             {
-                "carried": priority(state),
+                "carried": guard_deferrals(state),
                 "cooldown_minutes": cooldown,
                 "cooldown_until": now + cooldown * 60,
             },
@@ -565,7 +591,7 @@ def check(
     rng = rng or random.Random()
     if (
         policy.job_class == "heavy"
-        and count + int(state.get("carried", 0))
+        and priority(state) + 1
         >= config.limits.hold_others_after_deferrals
     ):
         minutes = config.limits.held_retry_minutes  # others are waiting on it
